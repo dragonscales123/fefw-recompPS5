@@ -107,7 +107,11 @@ bool parse_seg_off(std::string_view s, unsigned& seg) {
 }
 
 std::string undecorate(const std::string& raw) {
+#ifdef _WIN32
     if (raw.size() < 2 || raw[0] != '?') return raw;
+#else
+    if (raw.compare(0, 2, "_Z") != 0) return raw;       // Itanium names (scripts/elf_map.py)
+#endif
     constexpr DWORD kFlags = UNDNAME_NO_ACCESS_SPECIFIERS | UNDNAME_NO_MEMBER_TYPE | UNDNAME_NO_ALLOCATION_LANGUAGE;
     char buf[4096];
     std::lock_guard lk(g_dbghelp_mu);

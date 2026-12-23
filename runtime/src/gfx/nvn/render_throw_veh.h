@@ -9,6 +9,9 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#ifndef _WIN32
+#include "../../diag/stackwalk.h"
+#endif
 
 #include <atomic>
 #include <cstddef>
@@ -16,6 +19,8 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+
+#include "nxrt/host_path.h"
 
 namespace nxrt::nvn::be::gpu {
 
@@ -32,6 +37,9 @@ inline void* module_base_of(const void* addr) noexcept {
 // Walks the host stack described by *ctx without allocating heap memory.
 inline size_t capture_host_frames(const CONTEXT* ctx, uint64_t* frames, size_t max) noexcept {
     if (!ctx || !frames || max == 0) return 0;
+#ifndef _WIN32
+    return nxrt::detail::capture_stack(ctx, frames, max);
+#else
     CONTEXT c = *ctx;
     size_t n = 0;
     while (n < max && c.Rip) {
@@ -53,6 +61,7 @@ inline size_t capture_host_frames(const CONTEXT* ctx, uint64_t* frames, size_t m
         if (c.Rip == prev_rip && c.Rsp == prev_rsp) break;
     }
     return n;
+#endif
 }
 
 struct OwnModules {
@@ -173,7 +182,7 @@ inline size_t format_throw_fallback(const EXCEPTION_POINTERS* ep, const MEMORYST
                 const DWORD m = GetModuleFileNameA(static_cast<HMODULE>(base), mod, sizeof mod);
                 const char* name = "?";
                 if (m > 0 && m < sizeof mod) {
-                    const char* slash = std::strrchr(mod, '\\');
+                    const char* slash = std::strrchr(mod, nxrt::kPathSep);
                     const char* fslash = std::strrchr(mod, '/');
                     if (fslash && (!slash || fslash > slash)) slash = fslash;
                     name = slash ? slash + 1 : mod;

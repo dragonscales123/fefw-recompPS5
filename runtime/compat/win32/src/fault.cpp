@@ -210,9 +210,9 @@ const Install g_install;
 
 void fault_thread_setup() {
     // The thread-local variables the handler uses exist from here on: on the PS5 the first use of one allocates.
-    t_guard = nullptr;
-    t_info = nullptr;
-    SetLastError(0);
+    // Only touched: a thread from elsewhere gets here on its first use of the layer, which may be inside a __try.
+    __asm__ volatile("" ::"r"(&t_guard), "r"(&t_info), "r"(GetLastError()) : "memory");
+    if (t_signal_stack) return;
     void* p = mmap(nullptr, kSignalStack, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
     if (p == MAP_FAILED) return;
     stack_t ss{};

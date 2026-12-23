@@ -25,6 +25,7 @@
 #include <thread>
 #include <vector>
 
+#include "nxrt/host_path.h"
 #include "nxrt/diag.h"
 #include "nxrt/log.h"
 #include "nxrt/memory.h"
@@ -95,10 +96,14 @@ bool to_wide(const std::string& s, std::wstring& out) {
 
 // Host paths that may exceed MAX_PATH get the extended-length prefix. The input must already use backslashes.
 std::wstring long_path(std::wstring p) {
+#ifndef _WIN32
+    return p;
+#else
     std::replace(p.begin(), p.end(), L'/', L'\\');
     if (p.size() < kLongPath || p.compare(0, 4, L"\\\\?\\") == 0) return p;
     if (p.compare(0, 2, L"\\\\") == 0) return L"\\\\?\\UNC\\" + p.substr(2);
     return L"\\\\?\\" + p;
+#endif
 }
 
 bool is_host_directory(const std::wstring& host) {
@@ -131,7 +136,7 @@ std::wstring join_host(const std::wstring& dir, const wchar_t* name) {
     std::wstring out;
     out.reserve(dir.size() + 1 + std::wcslen(name));
     out = dir;
-    if (!out.empty() && out.back() != L'\\' && out.back() != L'/') out.push_back(L'\\');
+    if (!out.empty() && out.back() != L'\\' && out.back() != L'/') out.push_back(static_cast<wchar_t>(kPathSep));
     out.append(name);
     return long_path(std::move(out));
 }

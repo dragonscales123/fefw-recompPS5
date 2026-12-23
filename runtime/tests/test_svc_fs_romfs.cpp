@@ -6,7 +6,9 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#ifdef _WIN32
 #include <winioctl.h>
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -72,10 +74,14 @@ std::string utf8(const std::filesystem::path& p) {
 
 // Host paths of 240 characters or more get the extended-length prefix.
 std::filesystem::path long_path(const std::filesystem::path& p) {
+#ifndef _WIN32
+    return p;
+#else
     const std::wstring w = p.wstring();
     if (w.size() < 240 || w.compare(0, 4, L"\\\\?\\") == 0) return p;
     if (w.compare(0, 2, L"\\\\") == 0) return std::filesystem::path(L"\\\\?\\UNC\\" + w.substr(2));
     return std::filesystem::path(L"\\\\?\\" + w);
+#endif
 }
 
 // The temp folder for one test, always in extended-length form so that 255-character names fit.
@@ -84,10 +90,14 @@ struct TempTree {
     TempTree() {
         static std::atomic<unsigned> seq{0};
         std::error_code ec;
+#ifndef _WIN32
+        root = std::filesystem::temp_directory_path(ec) / ("nxrt_romfs_" + std::to_string(GetCurrentProcessId()) + "_" + std::to_string(seq++));
+#else
         std::wstring base = std::filesystem::temp_directory_path(ec).wstring();
         while (!base.empty() && base.back() == L'\\') base.pop_back();   // the temp path ends with a separator
         root = std::filesystem::path(L"\\\\?\\" + base + L"\\nxrt_romfs_" + std::to_wstring(GetCurrentProcessId()) + L"_" +
                                      std::to_wstring(seq++));
+#endif
         std::filesystem::create_directories(root, ec);
     }
     ~TempTree() {
@@ -617,8 +627,12 @@ NXTEST(romfs_file_over_4gib) {
         return;
     }
     // sparse, so that the 5 GiB take no disk space; without sparse support the test is skipped rather than filling the volume
+#ifdef _WIN32
     DWORD ret = 0;
     const bool sparse = DeviceIoControl(h, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &ret, nullptr) != 0;
+#else
+    const bool sparse = true;     // ftruncate leaves a hole
+#endif
     LARGE_INTEGER len{};
     len.QuadPart = static_cast<LONGLONG>(kBig);
     const bool sized = sparse && SetFilePointerEx(h, len, nullptr, FILE_BEGIN) && SetEndOfFile(h);
@@ -1085,7 +1099,7 @@ NXTEST(romfs_ignores_macos_metadata_in_nup) {
 // Base folders and overlays longer than MAX_PATH (passed without a \\?\ prefix) still pass directory checks and build on Windows.
 NXTEST(romfs_long_unprefixed_root_and_overlay_dirs) {
     TempTree base, mod;
-    const std::string deep = "/" + std::string(70, 'a') + "/" + std::string(70, 'b') + "/" + std::string(70, 'c') + "/romfs";
+    const std::string deep = "/" + std::string(70, 'a') + "/" + std::string(70, 'b') + "/" + std::string(100, 'c') + "/romfs";
     const std::vector<uint8_t> fa = pattern(48, 21), fb = pattern(64, 22);
     write_host(base.root, {{deep + "/a.bin", false, fa}});
     write_host(mod.root, {{deep + "/b.bin", false, fb}});

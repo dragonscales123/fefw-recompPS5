@@ -8,6 +8,7 @@
 #include <mutex>
 #include <set>
 
+#include "nxrt/host_path.h"
 #include "nxrt/config.h"
 #include "nxrt/game.h"
 #include "nxrt/ipc.h"
@@ -382,7 +383,7 @@ std::string save_dir() {
     if (!d.empty()) return d;
     const char* appdata = std::getenv("APPDATA");
     const char* folder = game::info().save_folder;
-    return std::string(appdata && *appdata ? appdata : ".") + "\\" + (folder && *folder ? folder : "nxrt") + "\\save";
+    return std::string(appdata && *appdata ? appdata : ".") + NXRT_PATH_SEP + (folder && *folder ? folder : "nxrt") + NXRT_PATH_SEP "save";
 }
 
 std::string mods_dir() { return config_get_str("fs", "mods", "mods"); }

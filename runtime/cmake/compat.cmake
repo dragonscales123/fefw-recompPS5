@@ -12,6 +12,8 @@ endif()
 
 # strict aliasing off: the sources count on MSVC's and clang-cl's rules (clang-cl has it off by default). Frame pointers: stackwalk.cpp.
 add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:-mcx16;-msse4.2;-mpclmul;-maes;-fno-strict-aliasing;-fno-omit-frame-pointer>")
+# DWORD is 32 bits as on Windows, but no long there: %lu for one is right on Windows and prints the same here.
+add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:-Wno-format>")
 if(NXRT_PS5)
     add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:-march=znver2>")
 else()
@@ -19,6 +21,7 @@ else()
     add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:-stdlib=libc++>")
     add_link_options(-stdlib=libc++ -fuse-ld=lld -Wl,-z,stack-size=67108864)
 endif()
+add_link_options(-Wl,--no-dependent-libraries)       # the sources' #pragma comment(lib, "winmm.lib") and the like
 
 file(GLOB _nxwin "${_compat}/win32/src/*.cpp")
 if(NXRT_PS5)
@@ -41,12 +44,30 @@ function(nxrt_compat_sources var)
     set(l ${${var}})
     list(FILTER l EXCLUDE REGEX "/src/(services/audio_devices|services/audio_xaudio2|media/movie_mf)[.]cpp$")
     file(GLOB host CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/compat/host/*.cpp")
+    if(NOT NXRT_BUILD_GFX)
+        list(APPEND host "${PROJECT_SOURCE_DIR}/compat/nogfx/no_gfx.cpp")
+    endif()
     set(${var} ${l} ${host} PARENT_SCOPE)
 endfunction()
 
-# Tests of those files (XAudio2, Media Foundation) and of the MSVC linker map.
+# Tests of those files (XAudio2, Media Foundation) and of how MSVC throws C++ exceptions (as a Windows exception: not here).
 function(nxrt_compat_tests target)
     get_target_property(l ${target} SOURCES)
-    list(FILTER l EXCLUDE REGEX "/tests/(test_svc_xaudio2|test_movie_mf)[.]cpp$")
+    list(FILTER l EXCLUDE REGEX "/tests/(test_svc_xaudio2|test_movie_mf|test_render_throw_veh)[.]cpp$")
+    if(NOT NXRT_BUILD_GFX)
+        list(FILTER l EXCLUDE REGEX "/tests/(test_texture_pool_readiness|test_prewarm_detach)[.]cpp$")     # includes the Vulkan headers
+    endif()
     set_target_properties(${target} PROPERTIES SOURCES "${l}")
+endfunction()
+
+# An executable of such a build: at a fixed low address, with the map symbols.cpp reads next to it.
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+find_program(NXRT_LLVM_NM NAMES llvm-nm llvm-nm-20 llvm-nm-19 llvm-nm-18 nm)
+function(nxrt_compat_executable target)
+    if(NOT NXRT_PS5)
+        target_link_options(${target} PRIVATE -no-pie)
+    endif()
+    add_custom_command(TARGET ${target} POST_BUILD
+        COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/scripts/elf_map.py" "$<TARGET_FILE:${target}>" "$<TARGET_FILE:${target}>.map" "${NXRT_LLVM_NM}"
+        VERBATIM)
 endfunction()

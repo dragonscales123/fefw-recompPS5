@@ -6,6 +6,7 @@
 // The file holds one "key = value" pair per line (UTF-8, no BOM; '#' or ';' starts a comment). The key is the
 // English string as the source code shows it; the value is what the menu displays. A missing key or file falls
 // back to the English string, so a partial or broken table only means some lines stay English.
+#include "nxrt/host_path.h"
 #include "nxrt/menu_i18n.h"
 
 #include <windows.h>
@@ -228,7 +229,7 @@ std::string menu_language() {
     const std::string dir = exe_dir();
     if (dir.empty()) return {};
     for (const std::string& name : menu_language_candidates(windows_locale()))
-        if (GetFileAttributesA((dir + "\\locales\\" + name + ".ini").c_str()) != INVALID_FILE_ATTRIBUTES) return name;
+        if (GetFileAttributesA((dir + NXRT_PATH_SEP "locales" NXRT_PATH_SEP + name + ".ini").c_str()) != INVALID_FILE_ATTRIBUTES) return name;
     return {};
 }
 
@@ -238,7 +239,7 @@ void menu_i18n_init() {
     if (lang.empty()) return;
     const std::string dir = exe_dir();
     if (dir.empty()) return;
-    load_file(dir + "\\locales\\" + lang + ".ini", menu_language_is_rtl(lang));
+    load_file(dir + NXRT_PATH_SEP "locales" NXRT_PATH_SEP + lang + ".ini", menu_language_is_rtl(lang));
 }
 
 const char* tr(const char* s) {

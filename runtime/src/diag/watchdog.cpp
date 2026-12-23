@@ -22,6 +22,7 @@
 #include <utility>
 #include <vector>
 
+#include "nxrt/host_path.h"
 #include "nxrt/config.h"
 #include "nxrt/diag.h"
 #include "nxrt/gauge.h"
@@ -104,7 +105,7 @@ std::string unregistered_thread_name(HANDLE h, bool& has_desc) {
         if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                                static_cast<LPCSTR>(start), &m) &&
             GetModuleFileNameA(m, path, sizeof path)) {
-            const char* base = std::strrchr(path, '\\');
+            const char* base = std::strrchr(path, kPathSep);
             return std::string("[") + (base ? base + 1 : path) + "]";
         }
     }
@@ -645,7 +646,7 @@ void watchdog_start(const WatchdogOptions& opt) {
     c.recovery_s = std::min(kRecoverySeconds, secs);
     c.poll_ms = opt.poll_ms ? opt.poll_ms : 1;
     c.report_path = opt.report_path ? std::string(opt.report_path) : default_report_path(exe);
-    c.request_path = exe_dir(exe) + "\\dump_threads";
+    c.request_path = exe_dir(exe) + NXRT_PATH_SEP "dump_threads";
     c.on_fire = opt.on_fire;
     c.user = opt.user;
     {

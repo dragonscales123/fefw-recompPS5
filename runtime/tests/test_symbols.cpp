@@ -34,8 +34,12 @@ __declspec(noinline) int symtest_f3(volatile int* p) { *p += 7; return *p; }
 __declspec(noinline) int symtest_f4(volatile int* p) { *p += 9; return *p; }
 
 constexpr uint64_t kPreferred = 0x140000000ull;
+#ifdef _WIN32
 constexpr const char* kFailMangled =
     "?fail@nxtest@@YAXPEBDH0AEBV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z";
+#else
+constexpr const char* kFailMangled = "_ZN6nxtest4failEPKciS1_";
+#endif
 
 template <class F>
 uint64_t fn_addr(F* f) {
@@ -163,6 +167,7 @@ NXTEST(real_map_resolves_marker) {
     CHECK_EQ(in.sym_offset, 4u);
 }
 
+#ifdef _WIN32
 NXTEST(kernel32_address_reports_module_without_symbol) {
     HMODULE k = GetModuleHandleA("kernel32.dll");
     REQUIRE(k != nullptr);
@@ -174,6 +179,7 @@ NXTEST(kernel32_address_reports_module_without_symbol) {
     CHECK(s.symbol.empty());
     CHECK(!s.from_map);
 }
+#endif
 
 NXTEST(null_and_top_addresses_report_unknown_module) {
     auto lo = nxrt::symbols_lookup(0);

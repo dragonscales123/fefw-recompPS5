@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Gauges and the soak sampler (declared in nxrt/gauge.h).
+#include "nxrt/host_path.h"
 #include "nxrt/gauge.h"
 
 #include <windows.h>
@@ -441,7 +442,7 @@ std::string thread_name_of(HANDLE h, DWORD tid, const std::map<uint32_t, std::st
         char path[MAX_PATH];
         if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)start, &m) &&
             GetModuleFileNameA(m, path, sizeof path)) {
-            const char* base = strrchr(path, '\\');
+            const char* base = strrchr(path, kPathSep);
             return std::string("[") + (base ? base + 1 : path) + "]";
         }
     }

@@ -5,7 +5,10 @@
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <sched.h>
+#include <signal.h>
+#include <spawn.h>
 #include <sys/mman.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <cerrno>
@@ -103,6 +106,50 @@ void memory_status(uint64_t* total, uint64_t* avail) {
     *avail = proc_value("/proc/meminfo", "MemAvailable:");
 }
 uint64_t resident_bytes() { return proc_value("/proc/self/status", "VmRSS:"); }
+
+// ---- child processes ----
+struct Process : Object {
+    pid_t pid = 0;
+    bool done = false;
+    int status = 0;
+    pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
+    Process() : Object(Kind::Process) {}
+    bool poll() {
+        pthread_mutex_lock(&mu);
+        if (!done && waitpid(pid, &status, WNOHANG) == pid) done = true;
+        const bool r = done;
+        pthread_mutex_unlock(&mu);
+        return r;
+    }
+    DWORD wait(uint64_t deadline) override {
+        while (!poll()) {
+            if (now_ns() >= deadline) return WAIT_TIMEOUT;
+            Sleep(2);
+        }
+        return WAIT_OBJECT_0;
+    }
+};
+HANDLE process_start(const char* exe, const std::vector<std::string>& args) {
+    std::vector<char*> argv;
+    for (const auto& a : args) argv.push_back(const_cast<char*>(a.c_str()));
+    argv.push_back(nullptr);
+    pid_t pid = 0;
+    if (posix_spawn(&pid, exe, nullptr, nullptr, argv.data(), environ) != 0) return nullptr;
+    auto* p = new Process;
+    p->pid = pid;
+    return static_cast<Object*>(p);
+}
+bool process_exit_code(HANDLE h, DWORD* code) {
+    auto* p = static_cast<Process*>(object_of(h, Kind::Process));
+    if (!p) return false;
+    // an exit code has 8 bits here
+    *code = !p->poll() ? 259 : WIFEXITED(p->status) ? static_cast<DWORD>(WEXITSTATUS(p->status)) : 0xC0000000u | static_cast<DWORD>(WTERMSIG(p->status));
+    return true;
+}
+void process_kill(HANDLE h) {
+    auto* p = static_cast<Process*>(object_of(h, Kind::Process));
+    if (p && !p->poll()) kill(p->pid, SIGKILL);
+}
 
 int processor_count() {
     static const int n = static_cast<int>(sysconf(_SC_NPROCESSORS_ONLN));

@@ -699,7 +699,11 @@ NXTEST(romfs_read_file_from_nup_and_utf8_paths) {
 
     // Loose folder with non-ASCII UTF-8 path AND extended-length (> 250 char) nesting.
     const stdfs::path deep_root = utf8_dir / std::string(70, 'a') / std::string(70, 'b') / std::string(70, 'c') / "romfs";
+#ifdef _WIN32
     const stdfs::path deep_font_dir = stdfs::path(L"\\\\?\\" + stdfs::absolute(deep_root).wstring() + L"\\Font");
+#else
+    const stdfs::path deep_font_dir = stdfs::absolute(deep_root) / "Font";
+#endif
     std::error_code ec;
     stdfs::create_directories(deep_font_dir, ec);
     REQUIRE(!ec);
@@ -715,5 +719,7 @@ NXTEST(romfs_read_file_from_nup_and_utf8_paths) {
     CHECK(got == main_font);
     // Clean up extended-length subtree before ~Fixture() runs remove_all on the non-prefixed dir.
     nxrt::services::reset_all();
+#ifdef _WIN32
     stdfs::remove_all(stdfs::path(L"\\\\?\\" + stdfs::absolute(utf8_dir).wstring()), ec);
+#endif
 }

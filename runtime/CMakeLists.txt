@@ -190,6 +190,8 @@ if(NXRT_BUILD_TESTS)
     # (HIGHENTROPYVA:NO) so the guest ranges at 0x71_0000_0000 and up are free; a 64 MiB main stack.
     if(WIN32)
     target_link_options(nxrt_tests PRIVATE /MAP /STACK:67108864 /HIGHENTROPYVA:NO /DEBUG)
+    else()
+        nxrt_compat_executable(nxrt_tests)
     endif()
 
     # One CTest entry per test group; the group names are listed by `nxrt_tests --list`. The list is read at configure

@@ -31,6 +31,7 @@
 #include <sstream>
 
 #include "fs_romfs.h"
+#include "nxrt/host_path.h"
 #include "nxrt/boot_timeline.h"
 #include "nxrt/nup.h"
 #include "fs_volume.h"
@@ -936,10 +937,14 @@ bool utf8_to_wide(const std::string& s, std::wstring& out) {
 }
 
 std::wstring extend_host_path(std::wstring p) {
+#ifndef _WIN32
+    return p;
+#else
     std::replace(p.begin(), p.end(), L'/', L'\\');
     if (p.size() < 240 || p.compare(0, 4, L"\\\\?\\") == 0) return p;
     if (p.compare(0, 2, L"\\\\") == 0) return L"\\\\?\\UNC\\" + p.substr(2);
     return L"\\\\?\\" + p;
+#endif
 }
 
 bool read_loose_romfs_file(const std::string& dir, const std::string& rel, std::vector<uint8_t>& out, uint64_t max_bytes) {
@@ -949,7 +954,7 @@ bool read_loose_romfs_file(const std::string& dir, const std::string& rel, std::
     const stdfs::path abs = stdfs::absolute(stdfs::path(wdir), ec);
     if (ec) return false;
     std::wstring full = abs.wstring();
-    if (!full.empty() && full.back() != L'\\' && full.back() != L'/') full.push_back(L'\\');
+    if (!full.empty() && full.back() != L'\\' && full.back() != L'/') full.push_back(static_cast<wchar_t>(kPathSep));
     full.append(wrel);
     full = extend_host_path(std::move(full));
     HANDLE h = CreateFileW(full.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,

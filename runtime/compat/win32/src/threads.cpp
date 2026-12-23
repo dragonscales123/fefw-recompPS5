@@ -95,6 +95,7 @@ pthread_key_t g_foreign_key;
 void foreign_end(void* p) {
     t_self = static_cast<Thread*>(p);
     finish(t_self, 0);
+    fault_thread_teardown();
 }
 
 Thread* self() {
@@ -108,6 +109,7 @@ Thread* self() {
     host::thread_stack(t->pt, &t->stack_low, &t->stack_high);
     t_self = t;
     if (key_made == 0) pthread_setspecific(g_foreign_key, t);
+    fault_thread_setup();
     live_add(t);
     return t;
 }
@@ -172,6 +174,15 @@ std::vector<DWORD> thread_ids() {
     for (const auto& [id, t] : live()) v.push_back(id);
     pthread_mutex_unlock(&g_live_mu);
     return v;
+}
+
+uint32_t thread_id_of(pthread_t pt) {
+    uint32_t id = 0;
+    pthread_mutex_lock(&g_live_mu);
+    for (const auto& [i, t] : live())
+        if (pthread_equal(t->pt, pt)) id = i;
+    pthread_mutex_unlock(&g_live_mu);
+    return id;
 }
 
 bool thread_stack_bounds(HANDLE thread, uint64_t* low, uint64_t* high) {
@@ -243,9 +254,31 @@ void ExitThread(DWORD code) {
 }
 void ExitProcess(UINT code) { host::exit_now(static_cast<int>(code)); }
 BOOL TerminateProcess(HANDLE h, UINT code) {
-    if (h != GetCurrentProcess()) { SetLastError(ERROR_INVALID_HANDLE); return FALSE; }
+    if (h != GetCurrentProcess()) {
+        if (!object_of(h, Kind::Process)) return FALSE;
+        host::process_kill(h);
+        return TRUE;
+    }
     host::exit_now(static_cast<int>(code));
 }
+BOOL CreateProcessA(LPCSTR exe, LPSTR cmdline, LPSECURITY_ATTRIBUTES, LPSECURITY_ATTRIBUTES, BOOL, DWORD, LPVOID, LPCSTR, STARTUPINFOA*,
+                    PROCESS_INFORMATION* pi) {
+    std::vector<std::string> args;                          // quotes group, as far as the callers use them
+    std::string one;
+    bool quoted = false, any = false;
+    for (const char* p = cmdline; *p; ++p) {
+        if (*p == '"') { quoted = !quoted; any = true; }
+        else if (*p == ' ' && !quoted) { if (any) args.push_back(one); one.clear(); any = false; }
+        else { one += *p; any = true; }
+    }
+    if (any) args.push_back(one);
+    *pi = {};
+    pi->hProcess = args.empty() ? nullptr : host::process_start(exe ? exe : args[0].c_str(), args);
+    if (!pi->hProcess) { SetLastError(ERROR_NOT_SUPPORTED); return FALSE; }
+    pi->hThread = GetCurrentThread();                       // nothing to do with it but to close it
+    return TRUE;
+}
+BOOL GetExitCodeProcess(HANDLE h, LPDWORD code) { return object_of(h, Kind::Process) && host::process_exit_code(h, code); }
 BOOL TerminateThread(HANDLE, DWORD) { SetLastError(ERROR_NOT_SUPPORTED); return FALSE; }
 
 BOOL GetExitCodeThread(HANDLE h, LPDWORD code) {
@@ -374,6 +407,13 @@ DWORD_PTR SetThreadAffinityMask(HANDLE h, DWORD_PTR mask) {
     if (!t->done) host::thread_affinity(t->pt, t->mask);
     t->m.unlock();
     return old;
+}
+BOOL GetThreadGroupAffinity(HANDLE h, GROUP_AFFINITY* ga) {
+    Thread* t = thread_of(h);
+    if (!t) return FALSE;
+    *ga = {};
+    ga->Mask = t->mask ? t->mask : host::process_affinity();
+    return TRUE;
 }
 BOOL GetProcessAffinityMask(HANDLE, DWORD_PTR* proc, DWORD_PTR* sys) {
     *proc = *sys = host::process_affinity();

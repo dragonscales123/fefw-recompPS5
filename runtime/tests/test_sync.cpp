@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Tests for nxrt::sync (src/os/sync.cpp). Rule used throughout: CHECK is per host thread, so worker threads never CHECK.
 // They store results in variables and the test thread checks them after join_watched(), which also enforces the watchdog.
+#include "host_threads.h"
 #include "test_framework.h"
 
 #include "nxrt/sync.h"
@@ -40,15 +41,11 @@ void sleep_ms(int ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms
 // Joins every thread, but no longer than 20 s overall. On timeout the whole test process is ended with exit code 3, so a
 // deadlock fails the run instead of hanging CTest.
 void join_watched(const char* test, Threads& ts) {
-    std::vector<HANDLE> handles;
-    for (auto& t : ts) handles.push_back(static_cast<HANDLE>(t.native_handle()));
-    if (!handles.empty() &&
-        WaitForMultipleObjects(static_cast<DWORD>(handles.size()), handles.data(), TRUE, kWatchdogMs) == WAIT_TIMEOUT) {
+    if (!join_threads(ts, kWatchdogMs)) {
         std::printf("    WATCHDOG: %s did not finish within 20 s; aborting the test run\n", test);
         std::fflush(stdout);
         std::_Exit(3);
     }
-    for (auto& t : ts) t.join();
 }
 
 // Waits (on the test thread, bounded to 5 s) until pred() holds. Returns the final pred() value.

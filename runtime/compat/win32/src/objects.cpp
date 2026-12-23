@@ -158,6 +158,18 @@ DWORD WaitForSingleObject(HANDLE h, DWORD ms) {
     if (!o) { SetLastError(ERROR_INVALID_HANDLE); return WAIT_FAILED; }
     return o->wait(ms == INFINITE ? kForever : now_ns() + ms_to_ns(ms));
 }
+DWORD WaitForMultipleObjects(DWORD n, const HANDLE* h, BOOL all, DWORD ms) {
+    if (!all && n != 1) { SetLastError(ERROR_NOT_SUPPORTED); return WAIT_FAILED; }
+    // One after the other: enough for threads and processes, which stay signalled. Taking several events or mutexes is not atomic here.
+    const uint64_t deadline = ms == INFINITE ? kForever : now_ns() + ms_to_ns(ms);
+    for (DWORD i = 0; i < n; ++i) {
+        Object* o = any_object(h[i]);
+        if (!o) { SetLastError(ERROR_INVALID_HANDLE); return WAIT_FAILED; }
+        const DWORD r = o->wait(deadline);
+        if (r != WAIT_OBJECT_0) return r;
+    }
+    return WAIT_OBJECT_0;
+}
 HANDLE CreateEventA(LPSECURITY_ATTRIBUTES, BOOL manual, BOOL initial, LPCSTR) { return static_cast<Object*>(new Event(manual, initial)); }
 HANDLE CreateEventW(LPSECURITY_ATTRIBUTES, BOOL manual, BOOL initial, LPCWSTR) { return static_cast<Object*>(new Event(manual, initial)); }
 BOOL SetEvent(HANDLE h) {

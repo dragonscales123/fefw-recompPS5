@@ -2,6 +2,7 @@
 // Tests for the freeze watchdog and thread dump (nxrt/diag.h). Every case stops the watchdog it starts. Fire counts are
 // compared as deltas because the counter is process-wide. The frame counter is process-wide too; the first case runs
 // before any tick in this group, so it also covers a freeze before the first frame.
+#include "host_threads.h"
 #include "test_framework.h"
 
 #include "nxrt/abi.h"
@@ -347,7 +348,7 @@ NXTEST(dump_names_symbolised_host_function) {
 }
 
 NXTEST(dump_request_file_writes_dump) {
-    const std::string req = exe_dir() + "\\dump_threads";
+    const std::string req = exe_dir() + "/dump_threads";
     const std::string rep = temp_file("request");
     std::remove(rep.c_str());
     FILE* f = std::fopen(req.c_str(), "wb");
@@ -627,7 +628,7 @@ NXTEST(recovered_then_frozen_again_writes_fresh_report) {
 
 NXTEST(manual_dump_request_is_not_cleared_by_recovery) {
     nxrt::diag_frame_tick();
-    const std::string req = exe_dir() + "\\dump_threads." + std::to_string(GetCurrentProcessId());
+    const std::string req = exe_dir() + "/dump_threads." + std::to_string(GetCurrentProcessId());
     const std::string rep = temp_file("manual_after_freeze");
     std::remove(req.c_str());
     std::remove(rep.c_str());
@@ -714,7 +715,7 @@ NXTEST(capture_stack_guarded_bounds_and_suspended_thread) {
     w.start();
     CHECK(wait_for([&] { return w.ready.load(); }, 2000));
     HANDLE h = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE,
-                          GetThreadId(static_cast<HANDLE>(w.th.native_handle())));
+                          thread_id_of(w.th));
     REQUIRE(h != nullptr);
 
     // Real suspended thread walk stays inside its TEB stack bounds without faulting.
@@ -756,6 +757,7 @@ NXTEST(capture_stack_guarded_bounds_and_suspended_thread) {
     CHECK(!nxrt::stack_walk_faulting());
 }
 
+#ifdef _WIN32   // about PAGE_GUARD, which the compat layer does not have
 NXTEST(capture_stack_guarded_recovers_av_and_restores_page_guard) {
     CHECK(!nxrt::stack_walk_faulting());
     volatile size_t sz = 64;
@@ -766,7 +768,7 @@ NXTEST(capture_stack_guarded_recovers_av_and_restores_page_guard) {
     CHECK(wait_for([&] { return ready.load(std::memory_order_acquire); }, 2000));
 
     HANDLE h = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE,
-                          GetThreadId(static_cast<HANDLE>(th.native_handle())));
+                          thread_id_of(th));
     REQUIRE(h != nullptr);
 
     void* guard_page = VirtualAlloc(nullptr, 0x1000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE | PAGE_GUARD);
@@ -816,3 +818,4 @@ NXTEST(capture_stack_guarded_recovers_av_and_restores_page_guard) {
     CHECK((mbi.Protect & PAGE_GUARD) != 0);
     CHECK(!nxrt::stack_walk_faulting());
 }
+#endif

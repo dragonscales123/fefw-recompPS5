@@ -32,7 +32,7 @@ void skip(const char* why) {
 }
 }  // namespace nxtest
 
-int main(int argc, char** argv) {
+static int run_tests(int argc, char** argv) {
     using namespace nxtest;
     std::setvbuf(stdout, nullptr, _IONBF, 0);
 #ifdef NXRT_TEST_GAME_REGISTER
@@ -84,3 +84,43 @@ int main(int argc, char** argv) {
     std::printf("SUMMARY %s: %d passed, %d failed, %d skipped (of %d)\n", want, passed, failed, skipped, ran);
     return failed ? 1 : 0;
 }
+
+#ifdef _WIN32
+int main(int argc, char** argv) { return run_tests(argc, argv); }
+#else
+// The guest's messages carry 39-bit addresses, and the tests hand them buffers of the host's stack and heap: both have to lie low, as they
+// do on Windows without high-entropy addresses and on the PlayStation 5. The heap is the C library's program break, next to the executable
+// (no-pie); the tests run on a stack mapped here.
+#include <malloc.h>
+#include <pthread.h>
+#include <sys/mman.h>
+#include <unistd.h>
+
+namespace {
+struct MainArgs { int argc; char** argv; int rc; };
+void* main_thread(void* p) {
+    auto* a = static_cast<MainArgs*>(p);
+    a->rc = run_tests(a->argc, a->argv);
+    return nullptr;
+}
+}  // namespace
+
+int main(int argc, char** argv) {
+    mallopt(M_MMAP_MAX, 0);
+    mallopt(M_ARENA_MAX, 1);
+    constexpr size_t kStack = size_t{64} << 20;
+    void* stack = mmap(reinterpret_cast<void*>(0x5000000000ull), kStack, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0);
+    MainArgs a{argc, argv, 1};
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setstack(&attr, stack, kStack);
+    pthread_t t;
+    if (stack == MAP_FAILED || pthread_create(&t, &attr, main_thread, &a) != 0) {
+        std::printf("no low stack for the tests\n");
+        return 2;
+    }
+    pthread_join(t, nullptr);
+    std::fflush(nullptr);
+    _exit(a.rc);        // no destructors of static objects: the runtime's threads still use them, and libc++'s mutexes do not outlive theirs
+}
+#endif

@@ -17,6 +17,7 @@
 #ifndef __forceinline
 #define __forceinline inline __attribute__((always_inline))
 #endif
+#define _alloca __builtin_alloca
 #define __cdecl
 #define __stdcall
 #define __int64 long long

@@ -23,6 +23,7 @@
 #include <utility>
 #include <vector>
 
+#include "nxrt/host_path.h"
 #include "nxrt/config.h"
 #include "nxrt/cpu_info.h"
 #include "nxrt/diag.h"
@@ -449,7 +450,7 @@ int fefw_run(int argc, char** argv) {
     // 1. map, 2. register
     for (const GameModule& g : kModules) {
         const bool is_main = !std::strcmp(g.file, "main");
-        const std::string path = is_main && !main_nso.empty() ? main_nso : exefs + "\\" + g.file;
+        const std::string path = is_main && !main_nso.empty() ? main_nso : exefs + NXRT_PATH_SEP + g.file;
         if (!file_exists(path)) die("module file %s not found (set [fs] exefs, and [fs] main for the uncompressed main)", path.c_str());
         const uint32_t flags = nso_flags(path);
         if (flags != 0xFFFFFFFFu && (flags & 0x80u))

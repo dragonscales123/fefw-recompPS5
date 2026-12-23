@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Dear ImGui overlay (declarations in include/nxrt/overlay.h). ImGui and its Vulkan backend are pinned in cmake/gfx_deps.cmake.
+#include "nxrt/host_path.h"
 #include "nxrt/overlay.h"
 
 #include <windows.h>
@@ -607,7 +608,7 @@ std::unique_ptr<Overlay> Overlay::create(const Context& ctx, std::string* error)
             if (chosen.empty() && !exe_dir.empty()) {
                 static const char* const kLocal[] = {"fonts\\ui.ttf", "fonts\\font.ttf"};
                 for (const char* c : kLocal)
-                    if (exists(exe_dir + "\\" + c)) { chosen = exe_dir + "\\" + c; break; }
+                    if (exists(exe_dir + NXRT_PATH_SEP + c)) { chosen = exe_dir + NXRT_PATH_SEP + c; break; }
             }
             if (chosen.empty()) {
                 static const char* const kSystem[] = {
@@ -630,7 +631,7 @@ std::unique_ptr<Overlay> Overlay::create(const Context& ctx, std::string* error)
         // Segoe UI is tried first on Windows. Bundled DejaVuSans.ttf comes next so Wine/Proton use a font that covers Arabic, its
         // presentation forms, and Hebrew (Proton's arial.ttf is often Liberation Sans with no Arabic, and Wine's tahoma.ttf lacks Hebrew).
         std::vector<std::string> rtl_fonts = {"C:\\Windows\\Fonts\\segoeui.ttf"};
-        if (!exe_dir.empty()) rtl_fonts.push_back(exe_dir + "\\fonts\\DejaVuSans.ttf");
+        if (!exe_dir.empty()) rtl_fonts.push_back(exe_dir + NXRT_PATH_SEP "fonts" NXRT_PATH_SEP "DejaVuSans.ttf");
         rtl_fonts.insert(rtl_fonts.end(), {
             "fonts\\DejaVuSans.ttf",
             "assets\\fonts\\DejaVuSans.ttf",

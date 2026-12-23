@@ -26,6 +26,7 @@
 #include "nxrt/kernel.h"
 #include "nxrt/memory.h"
 #include "nxrt/svc.h"
+#include "host_threads.h"
 #include "test_framework.h"
 
 NXTEST_GROUP(kernel_sync)
@@ -54,10 +55,7 @@ bool slept_at_least(double ms_elapsed, double want_ms) { return ms_elapsed >= wa
 
 // Joins host threads, but no longer than 20 s overall. A deadlock ends the whole run with exit code 3 instead of hanging CTest.
 void join_host(const char* test, std::vector<std::thread>& ts) {
-    std::vector<HANDLE> hs;
-    for (auto& t : ts) hs.push_back(static_cast<HANDLE>(t.native_handle()));
-    if (!hs.empty() && WaitForMultipleObjects(static_cast<DWORD>(hs.size()), hs.data(), TRUE, 20000) == WAIT_TIMEOUT) watchdog_abort(test);
-    for (auto& t : ts) t.join();
+    if (!join_threads(ts, 20000)) watchdog_abort(test);
 }
 
 void join_guest(const char* test, uint32_t handle) {
@@ -1050,6 +1048,7 @@ NXTEST(exclusion_twice_after_reset) {
 // 8-thread mutex. They need tens of thousands of thread switches; unless the tests run above normal priority (begin()), each switch
 // waits for a scheduler quantum and the 20 s watchdog fires.
 
+#ifdef _WIN32   // about the scheduler of Windows
 NXTEST_CHILD(kernel_sync_hog) {
     const double seconds = argc > 1 ? std::atof(argv[1]) : 60.0;
     if (argc > 0) {
@@ -1143,3 +1142,4 @@ NXTEST(handoffs_survive_cpu_contention) {
     hogs.stop();
     end();
 }
+#endif

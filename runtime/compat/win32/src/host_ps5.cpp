@@ -90,6 +90,10 @@ uint64_t resident_bytes() {
     return ps5_memory_query(&s) ? s.total_bytes - s.free_bytes : 0;
 }
 
+HANDLE process_start(const char*, const std::vector<std::string>&) { return nullptr; }       // a title is one process
+bool process_exit_code(HANDLE, DWORD*) { return false; }
+void process_kill(HANDLE) {}
+
 uint64_t process_affinity() {
     static const uint64_t mask = [] {
         uint64_t m = 0;

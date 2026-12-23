@@ -277,6 +277,14 @@ BOOL SetFilePointerEx(HANDLE h, LARGE_INTEGER to, LARGE_INTEGER* now, DWORD meth
     if (now) now->QuadPart = p;
     return TRUE;
 }
+DWORD SetFilePointer(HANDLE h, LONG to, LONG* to_high, DWORD method) {
+    LARGE_INTEGER d, now;
+    d.QuadPart = to_high ? static_cast<LONGLONG>(static_cast<uint64_t>(static_cast<uint32_t>(*to_high)) << 32 | static_cast<uint32_t>(to)) : to;
+    if (!SetFilePointerEx(h, d, &now, method)) return INVALID_FILE_SIZE;
+    if (to_high) *to_high = now.HighPart;
+    SetLastError(ERROR_SUCCESS);
+    return now.LowPart;
+}
 BOOL SetEndOfFile(HANDLE h) {
     File* f = file_of(h);
     if (!f) return FALSE;
@@ -363,6 +371,14 @@ DWORD GetCurrentDirectoryA(DWORD n, LPSTR buf) { return give(current_dir(), buf,
 DWORD GetCurrentDirectoryW(DWORD n, LPWSTR buf) { return give(widen(current_dir().c_str()), buf, n); }
 DWORD GetTempPathA(DWORD n, LPSTR buf) { return give(temp_dir(), buf, n); }
 DWORD GetTempPathW(DWORD n, LPWSTR buf) { return give(widen(temp_dir().c_str()), buf, n); }
+
+UINT GetTempFileNameA(LPCSTR dir, LPCSTR prefix, UINT, LPSTR buf) {
+    snprintf(buf, MAX_PATH, "%s/%.3sXXXXXX", host_path(dir).c_str(), prefix);
+    const int fd = mkstemp(buf);
+    if (fd < 0) { failed(); return 0; }
+    close(fd);
+    return 1;
+}
 
 HANDLE GetStdHandle(DWORD which) {
     const int fd = which == STD_INPUT_HANDLE ? 0 : which == STD_OUTPUT_HANDLE ? 1 : which == STD_ERROR_HANDLE ? 2 : -1;

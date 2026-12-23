@@ -171,6 +171,7 @@ using LPSECURITY_ATTRIBUTES = SECURITY_ATTRIBUTES*;
 BOOL CloseHandle(HANDLE h);
 BOOL DuplicateHandle(HANDLE src_proc, HANDLE src, HANDLE dst_proc, HANDLE* dst, DWORD access, BOOL inherit, DWORD options);
 DWORD WaitForSingleObject(HANDLE h, DWORD ms);
+DWORD WaitForMultipleObjects(DWORD n, const HANDLE* h, BOOL all, DWORD ms);     // all of them only: FALSE is refused
 HANDLE CreateEventA(LPSECURITY_ATTRIBUTES, BOOL manual, BOOL initial, LPCSTR name);
 HANDLE CreateEventW(LPSECURITY_ATTRIBUTES, BOOL manual, BOOL initial, LPCWSTR name);
 BOOL SetEvent(HANDLE h);
@@ -266,6 +267,8 @@ DWORD_PTR SetThreadAffinityMask(HANDLE h, DWORD_PTR mask);
 BOOL GetProcessAffinityMask(HANDLE h, DWORD_PTR* proc, DWORD_PTR* sys);
 struct PROCESSOR_NUMBER { WORD Group; BYTE Number; BYTE Reserved; };
 using PPROCESSOR_NUMBER = PROCESSOR_NUMBER*;
+struct GROUP_AFFINITY { KAFFINITY Mask; WORD Group; WORD Reserved[3]; };
+BOOL GetThreadGroupAffinity(HANDLE h, GROUP_AFFINITY* ga);
 BOOL SetThreadIdealProcessorEx(HANDLE h, PROCESSOR_NUMBER* pn, PROCESSOR_NUMBER* old);
 BOOL GetThreadIdealProcessorEx(HANDLE h, PROCESSOR_NUMBER* pn);
 void GetCurrentProcessorNumberEx(PROCESSOR_NUMBER* pn);
@@ -291,10 +294,16 @@ BOOL SwitchToThread();
 inline void YieldProcessor() { __builtin_ia32_pause(); }
 inline void MemoryBarrier() { __atomic_thread_fence(__ATOMIC_SEQ_CST); }
 
+// Child processes: the tests start their own executable again. Linux only, refused elsewhere.
+struct STARTUPINFOA { DWORD cb; DWORD dwFlags; HANDLE hStdInput, hStdOutput, hStdError; };
+struct PROCESS_INFORMATION { HANDLE hProcess, hThread; DWORD dwProcessId, dwThreadId; };
+BOOL CreateProcessA(LPCSTR exe, LPSTR cmdline, LPSECURITY_ATTRIBUTES, LPSECURITY_ATTRIBUTES, BOOL inherit, DWORD flags, LPVOID env, LPCSTR dir,
+                    STARTUPINFOA* si, PROCESS_INFORMATION* pi);
+BOOL GetExitCodeProcess(HANDLE h, LPDWORD code);
+
 // ---- processors ----
 enum LOGICAL_PROCESSOR_RELATIONSHIP { RelationProcessorCore, RelationNumaNode, RelationCache, RelationProcessorPackage, RelationGroup, RelationAll = 0xffff };
 enum PROCESSOR_CACHE_TYPE { CacheUnified, CacheInstruction, CacheData, CacheTrace };
-struct GROUP_AFFINITY { KAFFINITY Mask; WORD Group; WORD Reserved[3]; };
 struct PROCESSOR_RELATIONSHIP { BYTE Flags, EfficiencyClass, Reserved[20]; WORD GroupCount; GROUP_AFFINITY GroupMask[1]; };
 struct CACHE_RELATIONSHIP { BYTE Level, Associativity; WORD LineSize; DWORD CacheSize; PROCESSOR_CACHE_TYPE Type; BYTE Reserved[18]; WORD GroupCount; union { GROUP_AFFINITY GroupMask; GROUP_AFFINITY GroupMasks[1]; }; };
 struct SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX {
@@ -464,7 +473,7 @@ EXCEPTION_POINTERS* guard_info();      // the fault the current filter looks at
 bool guard_filter(int disposition);    // true: run the handler block
 }
 #define __try if (::nxwin::Guard nxwin_guard; _setjmp(nxwin_guard.env) == 0)
-#define __except(filter) else if (::nxwin::guard_filter(filter))
+#define __except(...) else if (::nxwin::guard_filter((__VA_ARGS__)))
 #define GetExceptionInformation() (::nxwin::guard_info())
 #define GetExceptionCode() (::nxwin::guard_info()->ExceptionRecord->ExceptionCode)
 #define __declspec(x) NXWIN_DECLSPEC_##x
@@ -584,6 +593,7 @@ BOOL WriteFile(HANDLE h, LPCVOID buf, DWORD n, LPDWORD put, OVERLAPPED* ov);
 BOOL FlushFileBuffers(HANDLE h);
 BOOL GetFileSizeEx(HANDLE h, LARGE_INTEGER* size);
 BOOL SetFilePointerEx(HANDLE h, LARGE_INTEGER to, LARGE_INTEGER* now, DWORD method);
+DWORD SetFilePointer(HANDLE h, LONG to, LONG* to_high, DWORD method);
 BOOL SetEndOfFile(HANDLE h);
 BOOL GetFileInformationByHandle(HANDLE h, BY_HANDLE_FILE_INFORMATION* info);
 DWORD GetFileAttributesA(LPCSTR path);
@@ -608,6 +618,7 @@ DWORD GetCurrentDirectoryA(DWORD n, LPSTR buf);
 DWORD GetCurrentDirectoryW(DWORD n, LPWSTR buf);
 DWORD GetTempPathA(DWORD n, LPSTR buf);
 DWORD GetTempPathW(DWORD n, LPWSTR buf);
+UINT GetTempFileNameA(LPCSTR dir, LPCSTR prefix, UINT unique, LPSTR buf);
 HANDLE GetStdHandle(DWORD which);
 
 // std::filesystem::path::c_str() is a char string here (UTF-8), wchar_t on Windows: the W functions that take a path take both.

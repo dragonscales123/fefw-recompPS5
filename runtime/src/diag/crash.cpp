@@ -3,6 +3,7 @@
 // vectored handler that catches stack overflow on a fresh helper thread. Guest traps (0xE0000001 / 0xE0000002) arrive at
 // the unhandled filter like any other exception. The layout of the report follows crash_build_report() in diag.h.
 // Idea from smo-recomp runtime/core/hostrt.c crash_filter; written here from scratch.
+#include "nxrt/host_path.h"
 #include "nxrt/diag.h"
 #include "nxrt/runtime.h"
 
@@ -436,7 +437,7 @@ void raw_heap_report(const EXCEPTION_RECORD* rec, const CONTEXT* cx) {
             const DWORD m = GetModuleFileNameA(static_cast<HMODULE>(base), mod, sizeof mod);
             if (!m || m >= sizeof mod) std::snprintf(mod, sizeof mod, "?");
         }
-        const char* slash = std::strrchr(mod, '\\');
+        const char* slash = std::strrchr(mod, kPathSep);
         put(std::snprintf(buf + n, cap - n, "  %s+0x%llx\n", slash ? slash + 1 : mod,
                           static_cast<unsigned long long>(frames[i] - reinterpret_cast<uintptr_t>(base))));
     }

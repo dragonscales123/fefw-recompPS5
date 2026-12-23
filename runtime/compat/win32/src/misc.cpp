@@ -231,8 +231,22 @@ static void system_time(SYSTEMTIME* st, bool local) {
 }
 void GetLocalTime(SYSTEMTIME* st) { system_time(st, true); }
 void GetSystemTime(SYSTEMTIME* st) { system_time(st, false); }
-DWORD GetDynamicTimeZoneInformation(DYNAMIC_TIME_ZONE_INFORMATION*) { SetLastError(ERROR_NOT_SUPPORTED); return TIME_ZONE_ID_INVALID; }
-BOOL GetTimeZoneInformationForYear(USHORT, DYNAMIC_TIME_ZONE_INFORMATION*, TIME_ZONE_INFORMATION*) { SetLastError(ERROR_NOT_SUPPORTED); return FALSE; }
+// The offset the system's local time has now, as a zone without daylight saving: which zone it is, and its rules, are not asked.
+DWORD GetDynamicTimeZoneInformation(DYNAMIC_TIME_ZONE_INFORMATION* tz) {
+    const time_t now = time(nullptr);
+    tm local{};
+    if (!localtime_r(&now, &local)) return TIME_ZONE_ID_INVALID;
+    *tz = {};
+    const long hours = local.tm_gmtoff / 3600;
+    tz->Bias = static_cast<LONG>(-local.tm_gmtoff / 60);
+    if (local.tm_gmtoff == 0) wmemcpy(tz->TimeZoneKeyName, L"UTC", 4);
+    else swprintf(tz->TimeZoneKeyName, 128, L"Etc/GMT%+ld", -hours);        // IANA's names count west as positive
+    return TIME_ZONE_ID_UNKNOWN;
+}
+BOOL GetTimeZoneInformationForYear(USHORT, DYNAMIC_TIME_ZONE_INFORMATION* dtz, TIME_ZONE_INFORMATION* tz) {
+    *tz = *dtz;
+    return TRUE;
+}
 
 // ---- modules ----
 HMODULE GetModuleHandleA(LPCSTR name) { return name ? module_named(name) : exe_module(); }
@@ -319,7 +333,6 @@ HANDLE GetProcessHeap() { return reinterpret_cast<HANDLE>(&g_system); }
 LPVOID HeapAlloc(HANDLE, DWORD flags, SIZE_T size) { return flags & HEAP_ZERO_MEMORY ? calloc(1, size ? size : 1) : malloc(size ? size : 1); }
 BOOL HeapFree(HANDLE, DWORD, LPVOID p) { free(p); return TRUE; }
 HANDLE LocalFree(HANDLE p) { free(p); return nullptr; }
-BOOL FlushInstructionCache(HANDLE, LPCVOID, SIZE_T) { return TRUE; }        // x86 keeps them coherent
 
 NTSTATUS BCryptGenRandom(void*, UCHAR* buf, ULONG n, ULONG) {
     const int fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);

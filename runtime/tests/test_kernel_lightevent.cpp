@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "nxrt/kernel.h"
+#include "host_threads.h"
 #include "test_framework.h"
 
 NXTEST_GROUP(kernel_lightevent)
@@ -142,16 +143,13 @@ void auto_round_trips(const char* name, int waiters, int rounds) {
     }
     stop = true;
     for (int i = 0; i < waiters; i++) signal_auto(e);                    // release every waiter for the exit check
-    std::vector<HANDLE> hs;
-    for (auto& t : ts) hs.push_back(static_cast<HANDLE>(t.native_handle()));
     bool joined = true;
     for (int tries = 0; tries < 2000; tries++) {                         // the exit wake-ups coalesce (an auto-clear signal while signaled is lost by design): keep signaling
-        if (WaitForMultipleObjects(static_cast<DWORD>(hs.size()), hs.data(), TRUE, 10) != WAIT_TIMEOUT) break;
+        if (join_threads(ts, 10)) break;
         signal_auto(e);
         if (tries == 1999) joined = false;
     }
     if (!joined) give_up(name);
-    for (auto& t : ts) t.join();
     CHECK_EQ(consumed.load(), rounds);
     CHECK_EQ(g_protocol_errors.load(), 0);
     CHECK_MSG(g_kernel_wakes.load() > 0, "no wait ever slept in the kernel: the test did not exercise the wake-up path");

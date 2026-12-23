@@ -14,6 +14,7 @@
 #include <optional>
 #include <thread>
 
+#include "nxrt/host_path.h"
 #include "nxrt/kernel.h"
 #include "nxrt/config.h"
 #include "nxrt/diag.h"
@@ -168,7 +169,7 @@ std::string parent_dir(const std::string& p) {
 std::string join(const std::string& a, const std::string& b) {
     if (a.empty()) return b;
     const char l = a.back();
-    return (l == '\\' || l == '/') ? a + b : a + "\\" + b;
+    return (l == '\\' || l == '/') ? a + b : a + NXRT_PATH_SEP + b;
 }
 
 

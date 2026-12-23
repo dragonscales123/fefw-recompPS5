@@ -55,7 +55,10 @@ if(NXRT_DAV1D_ASM)
 endif()
 add_library(nxrt_dav1d STATIC ${_d1d_src} ${_d1d_asm})
 if(WIN32)
-    target_sources(nxrt_dav1d PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/win32/thread.c")     # elsewhere dav1d uses pthreads
+    target_sources(nxrt_dav1d PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/win32/thread.c")
+else()
+    target_sources(nxrt_dav1d PRIVATE "${_d1d_config}/thread.c")     # pthreads, with the runtime's thread hook
+    set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/src/lib.c" PROPERTIES COMPILE_DEFINITIONS pthread_create=dav1d_nxrt_pthread_create)
 endif()
 set_source_files_properties(${_d1d_tmpl} PROPERTIES COMPILE_DEFINITIONS BITDEPTH=8)
 target_include_directories(nxrt_dav1d PRIVATE

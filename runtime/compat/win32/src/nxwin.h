@@ -2,6 +2,7 @@
 // Inside of the compat layer (../README.md).
 #pragma once
 #include <windows.h>
+#include "nxwin_host.h"
 
 #include <pthread.h>
 
@@ -32,7 +33,7 @@ struct Monitor {
 };
 
 // ---- handles ----
-enum class Kind { Event, Mutex, Timer, Thread, File, Section, Find, Snapshot };
+enum class Kind { Process, Event, Mutex, Timer, Thread, File, Section, Find, Snapshot };
 struct Object {
     const uint32_t magic = 0x4e58574f;   // "NXWO"
     const Kind kind;
@@ -57,7 +58,6 @@ std::vector<DWORD> thread_ids();
 void on_suspend_signal(const CONTEXT& cx);  // threads.cpp, from fault.cpp's handler: holds the thread while it is suspended
 void fault_thread_setup();               // fault.cpp: this thread's signal stack
 void fault_thread_teardown();
-bool thread_stack_bounds(HANDLE thread, uint64_t* low, uint64_t* high);
 
 // ---- strings ----
 std::string narrow(const wchar_t* w, size_t n = static_cast<size_t>(-1));
@@ -82,6 +82,9 @@ bool section_map(Section* s, size_t offset, size_t size, void* addr, int prot); 
 bool query(const void* addr, uint64_t* start, uint64_t* end, int* prot, bool* mapped);    // memory this layer did not map
 void memory_status(uint64_t* total, uint64_t* avail);
 uint64_t resident_bytes();
+HANDLE process_start(const char* exe, const std::vector<std::string>& args);       // an Object of Kind::Process, or nullptr
+bool process_exit_code(HANDLE h, DWORD* code);
+void process_kill(HANDLE h);
 int processor_count();
 std::string exe_path();
 void debug_write(const char* s);
