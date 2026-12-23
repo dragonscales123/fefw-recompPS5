@@ -10,7 +10,7 @@ could still stop it. How to build: [ps5/README.md](../ps5/README.md).
 | Windows API layer (`runtime/compat/win32`) | done for what the runtime without graphics uses |
 | Runtime without graphics, on Linux | all 83 test groups pass; the write tracker and memory groups also with 16 KiB pages |
 | Runtime without graphics, for the PS5 | compiles and links; never run on a console |
-| Game code for the PS5 | see "Game code" |
+| Game code for the PS5 | all six modules lift, compile and link against stubs (`fefw_link_check`, 190 MB, about 9 minutes on 16 threads); not yet joined to the runtime, never run |
 | Audio (`sceAudioOut`) | written, never run |
 | Graphics, window, controller, title package | not started |
 | Movies | the PC version plays them through Windows Media Foundation: no picture yet (`compat/host/movie_none.cpp`) |
@@ -18,7 +18,7 @@ could still stop it. How to build: [ps5/README.md](../ps5/README.md).
 ## Steps
 
 1. **Run the tests on the console.** Settles the memory layout, faults, threads and timers before anything is built on them.
-2. **Game code.** Lift and compile the six modules with the PS5 compiler. The objects of a Windows build cannot be used (other calling
+2. **Join the game code to the runtime** (`game-build/fefw` has a Windows link only). The objects of a Windows build cannot be used (other calling
    convention and object format). The translated shaders of a PC setup should be usable as they are.
 3. **Boot without graphics** on Linux, then on the console: the game's start-up code, its threads and file reads.
 4. **Graphics.** `cmake/gfx_deps.cmake` builds Windows-only parts (libusb, `VK_USE_PLATFORM_WIN32_KHR`); 31 files in `src/gfx` include
@@ -41,7 +41,7 @@ could still stop it. How to build: [ps5/README.md](../ps5/README.md).
   sizes of runs armed at once will need tuning.
 - **Shader extensions.** The PC build uses fragment shader interlock and float atomics where the driver has them. AMD has no interlock: the
   runtime's path for AMD GPUs has to be the one taken.
-- **Size.** The title is one file with about 150 MB of game code. The earlier ports linked large titles by merging the compiler's per-function
+- **Size.** The title is one file of about 200 MB, nearly all of it game code. The earlier ports linked large titles by merging the compiler's per-function
   sections first.
 
 ## Host pages
