@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Builds without Windows (compat/win32/README.md): Linux, where the runtime's own tests run, and the PlayStation 5 (the payload SDK's
-# toolchain file, ps5/README.md). Included by CMakeLists.txt when the target is not Windows.
+# toolchain file, ../ps5/README.md in the repository root). Included by CMakeLists.txt when the target is not Windows.
 set(_compat "${CMAKE_CURRENT_SOURCE_DIR}/compat")
 set(NXRT_PS5 OFF)
 if(CMAKE_CXX_COMPILER MATCHES "prospero" OR PS5_PAYLOAD_SDK)

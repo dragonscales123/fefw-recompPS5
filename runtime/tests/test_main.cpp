@@ -5,6 +5,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <set>
+#include <string>
+#include <vector>
 
 #ifdef NXRT_TEST_GAME_REGISTER
 void NXRT_TEST_GAME_REGISTER();     // the test game (CMakeLists.txt NXRT_TEST_GAME): the tests run with its tables registered (docs/GAME_BOUNDARY.md)
@@ -97,9 +99,38 @@ int main(int argc, char** argv) { return run_tests(argc, argv); }
 #include <unistd.h>
 
 namespace {
+#ifdef __PROSPERO__
+// A payload gets no arguments: the groups come from /data/fefw-tests.txt (names between spaces or lines), else those about what the compat
+// layer stands on. The output goes to /data/fefw-tests.log, unbuffered: after a crash its last line names the test.
+int run_payload() {
+    std::vector<std::string> groups;
+    if (std::FILE* f = std::fopen("/data/fefw-tests.txt", "r")) {
+        char name[64];
+        while (std::fscanf(f, "%63s", name) == 1) groups.push_back(name);
+        std::fclose(f);
+    }
+    if (groups.empty()) groups = {"smoke", "sync", "memory", "write_watch", "kernel_threads", "kernel_sync"};
+    if (!std::freopen("/data/fefw-tests.log", "w", stdout)) return 2;
+    chdir("/data");
+    int rc = 0;
+    for (std::string& g : groups) {
+        char prog[] = "nxrt_tests";
+        char* argv[] = {prog, g.data(), nullptr};
+        rc |= run_tests(2, argv);
+    }
+    std::printf("END rc=%d\n", rc);
+    return rc;
+}
+#endif
 struct MainArgs { int argc; char** argv; int rc; };
 void* main_thread(void* p) {
     auto* a = static_cast<MainArgs*>(p);
+#ifdef __PROSPERO__
+    if (a->argc < 2) {
+        a->rc = run_payload();
+        return nullptr;
+    }
+#endif
     a->rc = run_tests(a->argc, a->argv);
     return nullptr;
 }
