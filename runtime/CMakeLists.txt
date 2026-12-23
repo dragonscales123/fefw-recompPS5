@@ -15,7 +15,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_C_STANDARD 11)
 
 if(NOT WIN32)
-    message(FATAL_ERROR "nxrt targets native Windows x64 only")
+    include(cmake/compat.cmake)     # the Win32 subset the runtime uses, for Linux (tests) and the PlayStation 5
 endif()
 
 option(NXRT_BUILD_TESTS "Build the nxrt_tests executable and register its CTest entries" ON)
@@ -28,7 +28,7 @@ if(NOT EXISTS "${NXRT_RECOMP_INCLUDE}/nxrecomp/ctx.h" AND EXISTS "${CMAKE_CURREN
     set(NXRT_RECOMP_INCLUDE "${_nxrt_ri}" CACHE PATH "Directory that holds nxrecomp/" FORCE)
 endif()
 
-if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+if(WIN32 AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     add_compile_options(/W3 -Wno-unused-parameter -Wno-missing-field-initializers -Wno-cast-function-type-mismatch
                         -Wno-cast-function-type-strict -Wno-language-extension-token)
     # CMPXCHG16B. MSVC's <atomic> gives all its functions target("cx16") under clang on x64: without the flag clang may not inline
@@ -114,6 +114,9 @@ endif()
 
 file(GLOB_RECURSE NXRT_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp")
 list(FILTER NXRT_SOURCES EXCLUDE REGEX "/src/gfx/")   # the graphics shell is its own library (cmake/gfx.cmake)
+if(NOT WIN32)
+    nxrt_compat_sources(NXRT_SOURCES)       # the Windows-only files go, their stand-ins come
+endif()
 add_library(nxrt STATIC ${NXRT_SOURCES})
 if(NXRT_PGO_GENERATE AND NXRT_PGO_RUNTIME_DIR)
     target_link_directories(nxrt PUBLIC "${NXRT_PGO_RUNTIME_DIR}")     # fefw_rt and other targets of an enclosing project
@@ -122,11 +125,15 @@ target_include_directories(nxrt PUBLIC include)
 if(EXISTS "${NXRT_RECOMP_INCLUDE}")
     target_include_directories(nxrt PUBLIC "${NXRT_RECOMP_INCLUDE}")
 endif()
+if(WIN32)
 target_link_libraries(nxrt PUBLIC psapi winhttp)
 # Media Foundation (src/media/movie_mf.cpp, Switch 1 movies) is loaded only when a movie asks for it: Windows N editions ship without
 # it, and a load-time import would keep the game from starting there at all (0xC0000135).
 target_link_libraries(nxrt PUBLIC delayimp)
 target_link_options(nxrt PUBLIC /DELAYLOAD:mfplat.dll /DELAYLOAD:mfreadwrite.dll)
+else()
+target_link_libraries(nxrt PUBLIC nxwin)
+endif()
 # The release check (include/nxrt/update_check.h): only a build that names its release asks GitHub (game-build/fefw sets these for the
 # release package).
 if(NXRT_RELEASE_VERSION)
@@ -167,6 +174,9 @@ if(NXRT_BUILD_TESTS)
         # test_render_status.cpp tests the pure-data render_status module, which otherwise lives in nxrt_gfx.
         target_sources(nxrt_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/gfx/render_status.cpp")
     endif()
+    if(NOT WIN32)
+        nxrt_compat_tests(nxrt_tests)       # without the tests of the files left out
+    endif()
     # A code mod built against the public header, loaded by tests/test_mod_api.cpp: the mod side of the ABI.
     add_library(nxrt_test_mod SHARED tests/mods/test_mod.cpp)
     target_include_directories(nxrt_test_mod PRIVATE include)
@@ -178,7 +188,9 @@ if(NXRT_BUILD_TESTS)
     target_compile_definitions(nxrt_tests PRIVATE NXRT_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
     # A linker map next to the exe: the crash handler and the watchdog name host code from it. Keep host allocations low
     # (HIGHENTROPYVA:NO) so the guest ranges at 0x71_0000_0000 and up are free; a 64 MiB main stack.
+    if(WIN32)
     target_link_options(nxrt_tests PRIVATE /MAP /STACK:67108864 /HIGHENTROPYVA:NO /DEBUG)
+    endif()
 
     # One CTest entry per test group; the group names are listed by `nxrt_tests --list`. The list is read at configure
     # time from the NXTEST_GROUP lines of the test sources so that CMake needs no edit when a group is added.

@@ -6,7 +6,12 @@ if(TARGET nxrt_zstd)
     return()
 endif()
 include(FetchContent)
-set(NXRT_DEPS_DIR "$ENV{LOCALAPPDATA}/nxrt/deps" CACHE PATH "Where the pinned third-party sources are downloaded to")
+if(WIN32)
+    set(_nxrt_deps "$ENV{LOCALAPPDATA}/nxrt/deps")
+else()
+    set(_nxrt_deps "$ENV{HOME}/.cache/nxrt/deps")
+endif()
+set(NXRT_DEPS_DIR "${_nxrt_deps}" CACHE PATH "Where the pinned third-party sources are downloaded to")
 set(FETCHCONTENT_QUIET OFF)
 set(CMAKE_POLICY_DEFAULT_CMP0135 NEW)   # extracted files take the time of extraction
 FetchContent_Declare(zstd

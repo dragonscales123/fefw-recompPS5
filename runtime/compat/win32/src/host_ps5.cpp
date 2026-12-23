@@ -1,0 +1,145 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The host's side of the layer on the PlayStation 5, over the payload SDK's platform library. Memory is direct memory: committed in 64 KiB
+// units, protected in 16 KiB pages (the SDK's platform/docs/PROBE.md has the measurements this relies on).
+#include "nxwin.h"
+
+#include <pthread_np.h>
+#include <ps5platform/kernel.h>
+#include <ps5platform/klog.h>
+#include <ps5platform/memory.h>
+#include <ps5platform/shm.h>
+#include <sched.h>
+#include <sys/mman.h>
+#include <unistd.h>
+
+#include <algorithm>
+
+extern "C" char __executable_start[], _end[];       // the linker's
+
+namespace nxwin::host {
+
+size_t page() { return PS5_KERNEL_PAGE_SIZE; }
+
+// A platform reservation is a multiple of 64 KiB; so is every one the layer makes, but for its tail.
+static constexpr size_t unit(size_t n) { return (n + PS5_KERNEL_DIRECT_ALIGNMENT - 1) & ~(PS5_KERNEL_DIRECT_ALIGNMENT - 1); }
+static_assert(PROT_READ == PS5_SHM_READ && PROT_WRITE == PS5_SHM_WRITE && PROT_EXEC == PS5_SHM_EXEC);
+
+bool reserve_at(void* addr, size_t size) { return ps5_vrange_reserve_at(addr, unit(size)) == 0; }
+void* reserve(size_t size, size_t align) {
+    void* p = nullptr;
+    return ps5_vrange_reserve(unit(size), nullptr, std::max(align, PS5_KERNEL_DIRECT_ALIGNMENT), &p) == 0 ? p : nullptr;
+}
+bool release(void* addr, size_t size) { return ps5_vrange_release(addr, unit(size)) == 0; }
+bool commit(void* addr, size_t size, int prot) { return ps5_vrange_commit(addr, size, prot) == 0; }
+bool decommit(void* addr, size_t size) {
+    // The platform keeps a partly covered unit, zeroed and still accessible: take the access away as a decommit does.
+    return ps5_vrange_decommit(addr, size) == 0 && sceKernelMprotect(addr, size, 0) == 0;
+}
+bool protect(void* addr, size_t size, int prot) { return sceKernelMprotect(addr, size, prot) == 0; }
+
+struct Section { ps5_shm shm; };
+Section* section_create(size_t size) {
+    auto* s = new Section{};
+    if (ps5_shm_create(size, &s->shm) == 0) {
+        // Released direct memory comes back with its old contents, and a section starts as zeros.
+        void* v = nullptr;
+        if (ps5_shm_map(&s->shm, 0, s->shm.bytes, nullptr, PS5_SHM_READ | PS5_SHM_WRITE, 0, &v) == 0) {
+            memset(v, 0, s->shm.bytes);
+            ps5_shm_unmap(v, s->shm.bytes, 0);
+            return s;
+        }
+        ps5_shm_destroy(&s->shm);
+    }
+    delete s;
+    return nullptr;
+}
+void section_destroy(Section* s) {
+    ps5_shm_destroy(&s->shm);
+    delete s;
+}
+bool section_map(Section* s, size_t offset, size_t size, void* addr, int prot) {
+    void* v = nullptr;
+    return ps5_shm_map(&s->shm, offset, std::min(unit(size), s->shm.bytes - offset), addr, prot, PS5_SHM_FIXED, &v) == 0;
+}
+
+bool query(const void* addr, uint64_t* start, uint64_t* end, int* prot, bool* mapped) {
+    void *lo = nullptr, *hi = nullptr;
+    uint32_t p = 0;
+    if (sceKernelQueryMemoryProtection(const_cast<void*>(addr), &lo, &hi, &p) != 0) {
+        *mapped = false;
+        *prot = PROT_NONE;
+        *start = reinterpret_cast<uint64_t>(addr) & ~uint64_t{PS5_KERNEL_PAGE_SIZE - 1};
+        *end = *start + PS5_KERNEL_PAGE_SIZE;          // where the hole ends is not told: callers go on page by page
+        return true;
+    }
+    *mapped = true;
+    *start = reinterpret_cast<uint64_t>(lo);
+    *end = reinterpret_cast<uint64_t>(hi);
+    *prot = static_cast<int>(p & 7);
+    return true;
+}
+void memory_status(uint64_t* total, uint64_t* avail) {
+    ps5_memory_stats s{};
+    *total = *avail = 0;
+    if (!ps5_memory_query(&s)) return;
+    *total = s.total_bytes;
+    *avail = s.free_bytes;
+}
+uint64_t resident_bytes() {
+    ps5_memory_stats s{};
+    return ps5_memory_query(&s) ? s.total_bytes - s.free_bytes : 0;
+}
+
+uint64_t process_affinity() {
+    static const uint64_t mask = [] {
+        uint64_t m = 0;
+        return scePthreadGetaffinity(pthread_self(), &m) == 0 && m ? m : uint64_t{0x1fff};      // a title has CPUs 0 to 12
+    }();
+    return mask;
+}
+int processor_count() { return __builtin_popcountll(process_affinity()); }
+std::string exe_path() { return "/app0/eboot.bin"; }
+void debug_write(const char* s) { sceKernelDebugOutText(0, s); }
+void exit_now(int code) { _exit(code); }
+
+// ---- threads ----
+bool thread_stack(pthread_t t, uint64_t* low, uint64_t* high) {
+    pthread_attr_t a;
+    if (pthread_attr_init(&a) != 0) return false;
+    void* p = nullptr;
+    size_t n = 0;
+    const bool ok = pthread_attr_get_np(t, &a) == 0 && pthread_attr_getstack(&a, &p, &n) == 0;
+    pthread_attr_destroy(&a);
+    *low = reinterpret_cast<uint64_t>(p);
+    *high = *low + n;
+    return ok;
+}
+bool thread_cpu_ns(pthread_t, bool self, uint64_t* ns) {
+    timespec ts;
+    if (!self || clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) != 0) return false;    // another thread's clock answers with the caller's
+    *ns = static_cast<uint64_t>(ts.tv_sec) * 1000000000 + static_cast<uint64_t>(ts.tv_nsec);
+    return true;
+}
+void thread_priority(pthread_t t, int prio) {
+    // 256 is the most urgent of a title's priorities, 767 the least, 700 what a thread starts with.
+    const int p = prio >= THREAD_PRIORITY_TIME_CRITICAL ? 640 : prio <= THREAD_PRIORITY_IDLE ? 760 : 700 - 10 * prio;
+    int policy = 0;
+    sched_param sp{};
+    if (pthread_getschedparam(t, &policy, &sp) != 0) return;
+    sp.sched_priority = p;
+    pthread_setschedparam(t, policy, &sp);
+}
+void thread_affinity(pthread_t t, uint64_t mask) { scePthreadSetaffinity(t, mask); }
+int current_cpu() { return sceKernelGetCurrentCpu(); }
+void thread_name(pthread_t t, const char* name) { pthread_set_name_np(t, name); }
+
+// ---- libraries: a title is one file ----
+void* library_open(const char*) { return nullptr; }
+void library_close(void*) {}
+void* library_symbol(void*, const char*) { return nullptr; }
+void* image_base(const void* pc) {
+    const char* p = static_cast<const char*>(pc);
+    return p >= __executable_start && p < _end ? __executable_start : nullptr;
+}
+
+}  // namespace nxwin::host

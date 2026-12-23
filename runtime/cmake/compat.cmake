@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Builds without Windows (compat/win32/README.md): Linux, where the runtime's own tests run, and the PlayStation 5 (the payload SDK's
+# toolchain file, ps5/README.md). Included by CMakeLists.txt when the target is not Windows.
+set(_compat "${CMAKE_CURRENT_SOURCE_DIR}/compat")
+set(NXRT_PS5 OFF)
+if(CMAKE_CXX_COMPILER MATCHES "prospero" OR PS5_PAYLOAD_SDK)
+    set(NXRT_PS5 ON)
+endif()
+if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    message(FATAL_ERROR "a build without Windows needs clang")
+endif()
+
+# strict aliasing off: the sources count on MSVC's and clang-cl's rules (clang-cl has it off by default). Frame pointers: stackwalk.cpp.
+add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:-mcx16;-msse4.2;-mpclmul;-maes;-fno-strict-aliasing;-fno-omit-frame-pointer>")
+if(NXRT_PS5)
+    add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:-march=znver2>")
+else()
+    # The library the PS5 SDK has too; the names of libstdc++'s headers clash with __try.
+    add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:-stdlib=libc++>")
+    add_link_options(-stdlib=libc++ -fuse-ld=lld -Wl,-z,stack-size=67108864)
+endif()
+
+file(GLOB _nxwin "${_compat}/win32/src/*.cpp")
+if(NXRT_PS5)
+    list(FILTER _nxwin EXCLUDE REGEX "host_linux[.]cpp$")
+else()
+    list(FILTER _nxwin EXCLUDE REGEX "host_ps5[.]cpp$")
+endif()
+add_library(nxwin STATIC ${_nxwin})
+target_include_directories(nxwin PUBLIC "${_compat}/win32/include")
+# Names the sources use without a header (nxwin_crt.h says which): C++ files of this project only, so PUBLIC on nxwin and not global.
+target_compile_options(nxwin PUBLIC "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include nxwin_crt.h>")
+target_compile_options(nxwin PRIVATE -Wall -Wextra)
+if(NOT NXRT_PS5)
+    find_package(Threads REQUIRED)
+    target_link_libraries(nxwin PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
+endif()
+
+# Files over a Windows library, and what stands in for them.
+function(nxrt_compat_sources var)
+    set(l ${${var}})
+    list(FILTER l EXCLUDE REGEX "/src/(services/audio_devices|services/audio_xaudio2|media/movie_mf)[.]cpp$")
+    file(GLOB host CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/compat/host/*.cpp")
+    set(${var} ${l} ${host} PARENT_SCOPE)
+endfunction()
+
+# Tests of those files (XAudio2, Media Foundation) and of the MSVC linker map.
+function(nxrt_compat_tests target)
+    get_target_property(l ${target} SOURCES)
+    list(FILTER l EXCLUDE REGEX "/tests/(test_svc_xaudio2|test_movie_mf)[.]cpp$")
+    set_target_properties(${target} PROPERTIES SOURCES "${l}")
+endfunction()

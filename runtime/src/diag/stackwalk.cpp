@@ -4,6 +4,10 @@
 
 #include "nxrt/diag.h"
 
+#ifndef _WIN32
+#include <nxwin_host.h>
+#endif
+
 namespace nxrt::detail {
 
 namespace {
@@ -16,6 +20,27 @@ thread_local bool t_guarded_walk = false;   // capture_stack_guarded is walking 
 // noinline: capture_stack_guarded's __try covers faults inside calls; inlined, the leaf read of [rsp] below would be a plain load in
 // the __try body, which clang only catches with asynchronous exceptions.
 // *done is the count so far, kept up to date so a caught fault keeps the frames already read.
+#ifndef _WIN32
+// Without Windows' unwind tables the walk follows the frame pointers, which such a build keeps in every function (cmake/compat.cmake): the
+// caller's rbp at [rbp], the return address above it. A function that faults before it has set up its frame hides its caller.
+__declspec(noinline) size_t walk(const CONTEXT* ctx, uint64_t* frames, size_t max, uint64_t lo, uint64_t hi, volatile size_t* done) {
+    if (hi == ~0ull && !nxwin::thread_stack_bounds(GetCurrentThread(), &lo, &hi)) hi = 0;     // the caller's own stack: the registers alone
+    size_t n = 0;
+    uint64_t rip = ctx->Rip, rbp = ctx->Rbp, below = ctx->Rsp;
+    while (n < max && rip) {
+        frames[n++] = rip;
+        *done = n;
+        if (rbp < lo || rbp < below || rbp & 7 || rbp >= hi || hi - rbp < 16) break;
+        const auto* frame = reinterpret_cast<const volatile uint64_t*>(rbp);
+        below = rbp + 16;               // a caller's frame is always above its callee's
+        rbp = frame[0];
+        rip = frame[1];
+    }
+    return n;
+}
+
+bool stack_bounds(HANDLE thread, uint64_t* limit, uint64_t* base) { return nxwin::thread_stack_bounds(thread, limit, base); }
+#else
 __declspec(noinline) size_t walk(const CONTEXT* ctx, uint64_t* frames, size_t max, uint64_t lo, uint64_t hi, volatile size_t* done) {
     CONTEXT c = *ctx;
     size_t n = 0;
@@ -70,6 +95,7 @@ bool stack_bounds(HANDLE thread, uint64_t* limit, uint64_t* base) {
     *base = reinterpret_cast<uint64_t>(tib->StackBase);
     return *base > *limit;
 }
+#endif
 
 // The __except filter. A read of another thread's stack guard page (a garbage frame register) clears the guard, and that thread's
 // stack could then no longer grow: the guard goes back on the page before the walk gives up.

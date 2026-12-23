@@ -13,6 +13,8 @@
 // (Ex0, no ApplicationData) and 210 (Ex2, a user id list) share the raw layout and take the image as their largest buffer.
 // ApplicationAlbumEntry layout from libnx caps.h (CapsApplicationAlbumEntry v1: u64 size, u64 hash, AlbumFileDateTime, storage,
 // content, pad, unk_x1f = 1). The PNG is encoded by the Windows Imaging Component.
+#include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -28,10 +30,12 @@
 #include "services_internal.h"
 
 #include <windows.h>
+#ifdef _WIN32
 #include <wincodec.h>
 
 #pragma comment(lib, "windowscodecs")
 #pragma comment(lib, "ole32")
+#endif
 
 namespace nxrt::services {
 
@@ -54,11 +58,36 @@ std::filesystem::path exe_dir() {
     return std::filesystem::path(buf).parent_path();
 }
 
+#ifdef _WIN32
 template <typename T>
 void release(T*& p) {
     if (p) p->Release();
     p = nullptr;
 }
+#else
+// A PNG chunk: length, type, data, CRC-32 of type and data.
+void put_be32(std::vector<uint8_t>& v, uint32_t x) {
+    for (int s = 24; s >= 0; s -= 8) v.push_back(static_cast<uint8_t>(x >> s));
+}
+void put_chunk(std::vector<uint8_t>& out, const char* type, const std::vector<uint8_t>& data) {
+    static const std::vector<uint32_t> table = [] {
+        std::vector<uint32_t> t(256);
+        for (uint32_t i = 0; i < 256; ++i) {
+            uint32_t c = i;
+            for (int k = 0; k < 8; ++k) c = c & 1 ? 0xEDB88320u ^ c >> 1 : c >> 1;
+            t[i] = c;
+        }
+        return t;
+    }();
+    put_be32(out, static_cast<uint32_t>(data.size()));
+    const size_t from = out.size();
+    out.insert(out.end(), type, type + 4);
+    out.insert(out.end(), data.begin(), data.end());
+    uint32_t c = ~0u;
+    for (size_t i = from; i < out.size(); ++i) c = table[(c ^ out[i]) & 0xFF] ^ c >> 8;
+    put_be32(out, ~c);
+}
+#endif
 
 }  // namespace
 
@@ -68,6 +97,49 @@ std::filesystem::path album_dir() {
     return d.is_absolute() ? d : exe_dir() / d;
 }
 
+#ifndef _WIN32
+// Without the Windows Imaging Component: 24-bit RGB rows in stored (uncompressed) deflate blocks. Large files, but nothing to link.
+bool album_write_png(const std::filesystem::path& file, const uint8_t* rgba, uint32_t width, uint32_t height, std::string* err) {
+    const size_t stride = 1 + static_cast<size_t>(width) * 3;       // a filter byte (0: none) before each row
+    std::vector<uint8_t> rows(stride * height);
+    for (uint32_t y = 0; y < height; ++y) {
+        uint8_t* to = rows.data() + y * stride + 1;
+        const uint8_t* from = rgba + static_cast<size_t>(y) * width * 4;
+        for (uint32_t x = 0; x < width; ++x, to += 3, from += 4) std::memcpy(to, from, 3);
+    }
+    std::vector<uint8_t> z{0x78, 0x01};
+    z.reserve(rows.size() + rows.size() / 65535 * 5 + 16);
+    for (size_t at = 0; at < rows.size();) {
+        const size_t n = std::min<size_t>(rows.size() - at, 65535);
+        const uint8_t head[5] = {static_cast<uint8_t>(at + n == rows.size()), static_cast<uint8_t>(n), static_cast<uint8_t>(n >> 8),
+                                 static_cast<uint8_t>(~n), static_cast<uint8_t>(~n >> 8)};
+        z.insert(z.end(), head, head + 5);
+        z.insert(z.end(), rows.begin() + static_cast<ptrdiff_t>(at), rows.begin() + static_cast<ptrdiff_t>(at + n));
+        at += n;
+    }
+    uint32_t a = 1, b = 0;                                          // Adler-32
+    for (const uint8_t v : rows) {
+        a = (a + v) % 65521;
+        b = (b + a) % 65521;
+    }
+    put_be32(z, b << 16 | a);
+    std::vector<uint8_t> out{0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A}, head;
+    put_be32(head, width);
+    put_be32(head, height);
+    for (const uint8_t v : {8, 2, 0, 0, 0}) head.push_back(v);      // 8 bits, RGB, deflate, no filter method, no interlace
+    put_chunk(out, "IHDR", head);
+    put_chunk(out, "IDAT", z);
+    put_chunk(out, "IEND", {});
+    std::FILE* f = std::fopen(file.c_str(), "wb");
+    bool ok = f && std::fwrite(out.data(), 1, out.size(), f) == out.size();
+    if (f && std::fclose(f) != 0) ok = false;
+    if (ok) return true;
+    if (err) *err = std::string("write failed: ") + std::strerror(errno);
+    std::error_code ec;
+    std::filesystem::remove(file, ec);
+    return false;
+}
+#else
 bool album_write_png(const std::filesystem::path& file, const uint8_t* rgba, uint32_t width, uint32_t height, std::string* err) {
     // 24-bit BGR rows (the album keeps no alpha; the game's alpha channel is whatever its render target held).
     const size_t stride = static_cast<size_t>(width) * 3;
@@ -119,6 +191,7 @@ bool album_write_png(const std::filesystem::path& file, const uint8_t* rgba, uin
     }
     return true;
 }
+#endif
 
 namespace {
 

@@ -3,7 +3,9 @@
 #include "nxrt/update_check.h"
 
 #include <windows.h>
+#ifdef _WIN32
 #include <winhttp.h>
+#endif
 
 #include <atomic>
 #include <cstdint>
@@ -56,6 +58,7 @@ bool under_recomplauncher() {
 
 bool enabled() { return config_get_bool("update", "check", true) && !under_recomplauncher(); }
 
+#ifdef _WIN32
 struct Handle {
     HINTERNET h = nullptr;
     ~Handle() {
@@ -105,6 +108,14 @@ bool fetch_latest(const char* repo, std::string* body, std::string* why) {
         body->append(buf, got);
     }
 }
+
+#else
+// A build without Windows is no release package of the launcher's: nothing to ask for.
+bool fetch_latest(const char*, std::string*, std::string* why) {
+    *why = "this build does not ask";
+    return false;
+}
+#endif
 
 void run() {
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);

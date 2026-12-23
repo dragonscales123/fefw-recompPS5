@@ -22,6 +22,12 @@ file(GLOB _d1d_src CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.c")
 set(_d1d_tmpl ${_d1d_src})
 list(FILTER _d1d_tmpl INCLUDE REGEX "_tmpl\\.c$")
 set(_d1d_asm "")
+set(_d1d_config "${CMAKE_CURRENT_SOURCE_DIR}/config")
+set(_d1d_format win64)
+if(NOT WIN32)
+    set(_d1d_config "${PROJECT_SOURCE_DIR}/compat/dav1d")
+    set(_d1d_format elf64)
+endif()
 if(NXRT_DAV1D_ASM)
     if(NOT NXRT_NASM)
         message(FATAL_ERROR "NXRT_DAV1D_ASM is on but nasm was not found")
@@ -37,9 +43,9 @@ if(NXRT_DAV1D_ASM)
         set(_out "${CMAKE_CURRENT_BINARY_DIR}/asm/${_a}.obj")
         add_custom_command(OUTPUT "${_out}"
             COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/asm"
-            COMMAND "${NXRT_NASM}" -f win64 -I "${CMAKE_CURRENT_SOURCE_DIR}/src/" -I "${CMAKE_CURRENT_SOURCE_DIR}/config/"
+            COMMAND "${NXRT_NASM}" -f ${_d1d_format} -I "${CMAKE_CURRENT_SOURCE_DIR}/src/" -I "${_d1d_config}/"
                     -MQ "${_out}" -MF "${_out}.d" "${_in}" -o "${_out}"
-            DEPENDS "${_in}" "${CMAKE_CURRENT_SOURCE_DIR}/config/config.asm" "${CMAKE_CURRENT_SOURCE_DIR}/src/ext/x86/x86inc.asm"
+            DEPENDS "${_in}" "${_d1d_config}/config.asm" "${CMAKE_CURRENT_SOURCE_DIR}/src/ext/x86/x86inc.asm"
                     "${CMAKE_CURRENT_SOURCE_DIR}/src/x86/filmgrain_common.asm"
             DEPFILE "${_out}.d"
             COMMENT "NASM ${_a}.asm" VERBATIM)
@@ -47,10 +53,13 @@ if(NXRT_DAV1D_ASM)
     endforeach()
     set_source_files_properties(${_d1d_asm} PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
 endif()
-add_library(nxrt_dav1d STATIC ${_d1d_src} ${_d1d_asm} "${CMAKE_CURRENT_SOURCE_DIR}/src/win32/thread.c")
+add_library(nxrt_dav1d STATIC ${_d1d_src} ${_d1d_asm})
+if(WIN32)
+    target_sources(nxrt_dav1d PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/win32/thread.c")     # elsewhere dav1d uses pthreads
+endif()
 set_source_files_properties(${_d1d_tmpl} PROPERTIES COMPILE_DEFINITIONS BITDEPTH=8)
 target_include_directories(nxrt_dav1d PRIVATE
-    "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}/config" "${CMAKE_CURRENT_SOURCE_DIR}/include/dav1d")
+    "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/src" "${_d1d_config}" "${CMAKE_CURRENT_SOURCE_DIR}/config" "${CMAKE_CURRENT_SOURCE_DIR}/include/dav1d")
 target_include_directories(nxrt_dav1d PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_compile_definitions(nxrt_dav1d PRIVATE "$<$<COMPILE_LANGUAGE:C>:NDEBUG;_WIN32_WINNT=0x0A00>")
 if(NXRT_DAV1D_ASM)
