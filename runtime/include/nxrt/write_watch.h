@@ -12,7 +12,8 @@
 //    readers call before_os_write() on the destination first (services/fs_*.cpp).
 //  * Reads by the operating system from guest memory (WriteFile from a buffer, ReadProcessMemory) fail the same way on a guarded page
 //    (PAGE_NOACCESS, the read guards below). Callers hold an OsReadScope over the source first.
-//  * Granularity is the 4 KiB page.
+//  * Granularity is the 4 KiB page. Where the host protects larger pages (16 KiB on the PS5), a write to one page also counts as a write to
+//    the armed pages that share its host page, and arm() refuses a page whose host page is not read-write as a whole.
 #pragma once
 #include <atomic>
 #include <cstdint>

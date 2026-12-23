@@ -15,9 +15,7 @@
 #include <utility>
 #include <vector>
 
-#ifdef _WIN32
 #include <windows.h>
-#endif
 
 namespace nxrt::services::tz {
 namespace {
@@ -314,7 +312,6 @@ int find_or_add(std::vector<HostType>& types, int32_t utoff, bool isdst, const s
     return static_cast<int>(types.size() - 1);
 }
 
-#ifdef _WIN32
 std::string wide_to_utf8(const wchar_t* w) {
     const int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, nullptr, 0, nullptr, nullptr);
     if (n <= 1) return {};
@@ -435,7 +432,6 @@ bool build_host_rule(RuleImage& img, std::string& name) {
     img.defaulttype = 0;
     return valid_rule(img);
 }
-#endif
 
 }  // namespace
 
@@ -453,7 +449,6 @@ void make_utc_rule(uint8_t* out) {
 }
 
 bool make_host_rule(uint8_t* out, std::string* name_out) {
-#ifdef _WIN32
     auto img = std::make_unique<RuleImage>();
     std::string name;
     if (build_host_rule(*img, name)) {
@@ -461,7 +456,6 @@ bool make_host_rule(uint8_t* out, std::string* name_out) {
         if (name_out) *name_out = name;
         return true;
     }
-#endif
     make_utc_rule(out);
     if (name_out) *name_out = "UTC";
     return false;

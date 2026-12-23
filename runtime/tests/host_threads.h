@@ -7,6 +7,9 @@
 #include <vector>
 #ifndef _WIN32
 #include <pthread.h>
+#ifdef __FreeBSD__
+#include <pthread_np.h>
+#endif
 
 #include <ctime>
 #include <new>

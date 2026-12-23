@@ -38,7 +38,6 @@
 #include <thread>
 #include <vector>
 
-#if defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -46,7 +45,6 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
-#endif
 
 #include "nxrt/config.h"
 #include "nxrt/kernel.h"
@@ -166,12 +164,8 @@ uint64_t raw_ticks_ns() {
 }
 
 int64_t host_unix_ns() {
-#if defined(_WIN32)
     const uint64_t t = tt::wall_filetime();   // 100 ns ticks since 1601-01-01 (the host clock; a fixed epoch + virtual time in deterministic test mode)
     const int64_t ns = static_cast<int64_t>(t - 116444736000000000ull) * 100;
-#else
-    const int64_t ns = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-#endif
     return ns + g_host_skew_ns.load(std::memory_order_relaxed);
 }
 int64_t host_unix_now() { return host_unix_ns() / 1000000000; }

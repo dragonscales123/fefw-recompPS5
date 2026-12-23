@@ -90,7 +90,7 @@ int main(int argc, char** argv) { return run_tests(argc, argv); }
 #else
 // The guest's messages carry 39-bit addresses, and the tests hand them buffers of the host's stack and heap: both have to lie low, as they
 // do on Windows without high-entropy addresses and on the PlayStation 5. The heap is the C library's program break, next to the executable
-// (no-pie); the tests run on a stack mapped here.
+// (no-pie); the tests run on a stack mapped here. The PlayStation 5 needs neither: its processes have their memory below 39 bits.
 #include <malloc.h>
 #include <pthread.h>
 #include <sys/mman.h>
@@ -106,17 +106,25 @@ void* main_thread(void* p) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    mallopt(M_MMAP_MAX, 0);
-    mallopt(M_ARENA_MAX, 1);
-    constexpr size_t kStack = size_t{64} << 20;
-    void* stack = mmap(reinterpret_cast<void*>(0x5000000000ull), kStack, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0);
     MainArgs a{argc, argv, 1};
     pthread_attr_t attr;
     pthread_attr_init(&attr);
-    pthread_attr_setstack(&attr, stack, kStack);
-    pthread_t t;
-    if (stack == MAP_FAILED || pthread_create(&t, &attr, main_thread, &a) != 0) {
+    constexpr size_t kStack = size_t{64} << 20;
+#ifdef __PROSPERO__
+    pthread_attr_setstacksize(&attr, kStack);
+#else
+    mallopt(M_MMAP_MAX, 0);
+    mallopt(M_ARENA_MAX, 1);
+    void* stack = mmap(reinterpret_cast<void*>(0x5000000000ull), kStack, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0);
+    if (stack == MAP_FAILED) {
         std::printf("no low stack for the tests\n");
+        return 2;
+    }
+    pthread_attr_setstack(&attr, stack, kStack);
+#endif
+    pthread_t t;
+    if (pthread_create(&t, &attr, main_thread, &a) != 0) {
+        std::printf("no thread for the tests\n");
         return 2;
     }
     pthread_join(t, nullptr);

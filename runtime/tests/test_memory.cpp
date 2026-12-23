@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "host_pages.h"
 #include "test_framework.h"
 
 #include "nxrt/config.h"
@@ -102,6 +103,7 @@ constexpr uint64_t kGran = 2ull << 20;   // the run a first use commits
 // [memory] heap_lazy_commit: heap_commit only marks; the first use commits the page's 2 MiB granule; heap_touch, views, protection changes
 // and the page table's callers commit what they are about to use.
 NXTEST(heap_lazy_commit_on_first_use) {
+    NEEDS_4K_HOST_PAGES();
     LazyHeap heap;
     REQUIRE(heap.ok);
     CHECK(mem::heap_commit(0, 24 * kGran));
@@ -252,6 +254,7 @@ NXTEST(reserve_fixed_refuses_occupied_range) {
 }
 
 NXTEST(decommit_then_access_faults) {
+    NEEDS_4K_HOST_PAGES();
     mem::shutdown();
     CHECK(mem::init());
     const uint64_t a = mem::kMainBase;
@@ -345,6 +348,7 @@ NXTEST(alloc_kernel_aligned_committed_and_disjoint) {
 }
 
 NXTEST(heap_commit_counts_each_page_once) {
+    NEEDS_4K_HOST_PAGES();
     mem::shutdown();
     CHECK(mem::init());
     CHECK(mem::heap_create(kHeapSmall));
@@ -485,6 +489,7 @@ NXTEST(heap_offset_of_primary_alias_and_unrelated) {
 
 // [memory] heap_section = 0 (what auto picks under Wine): private memory at kHeapBase, commit/decommit as with the section, no views.
 NXTEST(heap_private_memory_without_section) {
+    NEEDS_4K_HOST_PAGES();
     mem::shutdown();
     nxrt::config_set("memory", "heap_section", "0");
     CHECK(mem::init());

@@ -15,6 +15,7 @@
 #include "nxrt/config.h"
 #include "nxrt/memory.h"
 #include "nxrt/write_watch.h"
+#include "host_pages.h"
 #include "test_framework.h"
 
 NXTEST_GROUP(write_watch)
@@ -48,6 +49,7 @@ void teardown(ww::Region* r) {
 }  // namespace
 
 NXTEST(arm_then_write_releases_the_page) {
+    NEEDS_4K_HOST_PAGES();
     ww::Region* r = setup();
     REQUIRE(r != nullptr);
     CHECK_EQ(ww::region_pages(r), kPages);
@@ -118,6 +120,7 @@ NXTEST(file_read_into_armed_pages) {
 }
 
 NXTEST(memory_module_changes_are_respected) {
+    NEEDS_4K_HOST_PAGES();
     ww::Region* r = setup();
     REQUIRE(r != nullptr);
     CHECK(ww::arm(r, 20, 2));
@@ -187,6 +190,7 @@ __declspec(noinline) bool write_passes_or_faults(uint64_t addr) {
 }  // namespace
 
 NXTEST(foreign_fault_passes_on_at_once) {
+    NEEDS_4K_HOST_PAGES();
     ww::Region* r = setup();
     REQUIRE(r != nullptr);
     DWORD was = 0;
@@ -235,6 +239,7 @@ NXTEST(writers_race_for_the_same_armed_pages) {
 // More live pools than the old 512-entry cap, including faults and mapping changes
 // in later blocks. Repeat with holes so destruction/recreation exercises slot reuse.
 NXTEST(region_table_grows_and_reuses_slots) {
+    NEEDS_4K_HOST_PAGES();
     mem::shutdown();
     REQUIRE(mem::init() && mem::heap_create(kHeap));
     constexpr size_t count = 1537;
@@ -386,6 +391,7 @@ NXTEST(fault_delivered_after_last_region_destroyed) {
 }
 
 NXTEST(guarded_pages_boundaries_and_mapping_changes) {
+    NEEDS_4K_HOST_PAGES();
     auto* a = setup();
     REQUIRE(a != nullptr);
     auto* b = ww::region_create(mem::kHeapBase + kPg, kPg, "boundary owner");
@@ -490,6 +496,7 @@ NXTEST(heap_changes_wait_for_an_import_freeze_without_the_heap_lock) {
 }
 
 NXTEST(has_written_and_write_seq_track_faults_and_forget) {
+    NEEDS_4K_HOST_PAGES();
     ww::Region* r = setup();
     REQUIRE(r != nullptr);
     CHECK(!ww::has_written(r));
@@ -590,6 +597,7 @@ NXTEST(concurrent_faults_with_overlapping_region_skip_virtual_query) {
 }
 
 NXTEST(foreign_readonly_after_previous_release_passes_on) {
+    NEEDS_4K_HOST_PAGES();
     ww::Region* r = setup();
     REQUIRE(r != nullptr);
     REQUIRE(ww::arm(r, 10, 1));
@@ -636,7 +644,7 @@ NXTEST(delayed_writes_survive_repeated_recent_release_evictions) {
     // On 4 GiB-aligned kHeapBase, pages 2048 and 3073 hash to the same recent_slot() ((2048^2)&1023 == (3073^3)&1023 == 2).
     constexpr uint64_t kTargetPage = 2048;
     constexpr uint64_t kCollisionPage = kTargetPage + 1025;
-    constexpr uint64_t kTestPages = kCollisionPage + 1;
+    constexpr uint64_t kTestPages = (kCollisionPage + 4) & ~uint64_t{3};   // whole host pages up to 16 KiB
     const uint64_t target_addr = mem::kHeapBase + kTargetPage * kPg;
     REQUIRE(mem::init() && mem::heap_create(kHeap) && mem::heap_commit(0, kTestPages * kPg));
     REQUIRE(ww::describe_page(target_addr).find("retired-page history=1") == std::string::npos);
@@ -738,6 +746,108 @@ NXTEST(guard_handler_distinguishes_reads_from_writes) {
         CHECK_EQ(g_guard_test_write.load(), 1);
     }
 
+    ww::set_guard_handler(nullptr);
+    teardown(r);
+}
+
+// Host pages larger than 4 KiB (16 KiB on the PS5): the pages of one host page are armed, released and guarded together. With 4 KiB host pages
+// each check is the plain per-page behaviour.
+NXTEST(pages_of_one_host_page_go_together) {
+    const uint64_t hp = test_host_page() / kPg;   // pages per host page
+    ww::Region* r = setup();
+    REQUIRE(r != nullptr);
+    // the owner arms two pages; only those become valid and only those are ever reported
+    CHECK(ww::arm(r, 0, 1));
+    if (hp > 1) CHECK(ww::arm(r, 1, 1));
+    CHECK(!ww::page_valid(r, 2) && !ww::all_armed(r, 2, 1));
+    if (hp > 2) {
+        *reinterpret_cast<volatile uint32_t*>(mem::kHeapBase + 2 * kPg) = 1;     // a neighbour nobody armed: the armed ones count as written
+        CHECK(!ww::page_valid(r, 0) && !ww::page_valid(r, 1));
+        CHECK(!write_passes_or_faults(mem::kHeapBase + kPg));                     // writable already
+        std::vector<uint64_t> w;
+        ww::take_written(r, w);
+        CHECK(w.size() == 2 && w[0] == 0 && w[1] == 1);
+        // a page protected by the guest, the rest of its host page read-write: the whole host page cannot be armed
+        CHECK(mem::protect(mem::kHeapBase + 3 * kPg, kPg, mem::Prot::R));
+        CHECK(!ww::arm(r, 0, 1));
+        CHECK(mem::protect(mem::kHeapBase + 3 * kPg, kPg, mem::Prot::RW));
+        CHECK(ww::arm(r, 0, 1));
+        // the operating system's writes and forget() release the neighbours as well
+        { const ww::OsWriteScope ws(reinterpret_cast<void*>(mem::kHeapBase + 3 * kPg), 16); CHECK(!ww::arm(r, 0, 1)); }
+        CHECK(!ww::page_valid(r, 0));
+        CHECK(ww::arm(r, 0, 2));
+        ww::forget(mem::kHeapBase + 3 * kPg, kPg, false);
+        CHECK(!ww::page_valid(r, 0) && !ww::page_valid(r, 1));
+    }
+    CHECK(ww::arm(r, hp, hp));   // the next host page is on its own
+    *reinterpret_cast<volatile uint32_t*>(mem::kHeapBase) = 1;
+    CHECK(ww::all_valid(r, hp, hp));
+    teardown(r);
+}
+
+NXTEST(regions_that_share_a_host_page) {
+    const uint64_t hp = test_host_page() / kPg;
+    ww::Region* a = setup();
+    REQUIRE(a != nullptr);
+    ww::region_destroy(a);
+    // the regions meet inside a host page (at a page boundary with 4 KiB host pages)
+    a = ww::region_create(mem::kHeapBase, (hp + 1) * kPg);
+    ww::Region* b = ww::region_create(mem::kHeapBase + (hp + 1) * kPg, (hp + 1) * kPg);
+    REQUIRE(a != nullptr && b != nullptr);
+    CHECK(ww::arm(a, 0, hp + 1));
+    CHECK_EQ(ww::arm(b, 0, 1), hp == 1);          // one owner per host page
+    *reinterpret_cast<volatile uint32_t*>(mem::kHeapBase + (hp + 1) * kPg) = 5;      // in b, armed by a when shared
+    CHECK_EQ(ww::page_valid(a, hp), hp == 1);
+    CHECK(ww::all_valid(a, 0, hp));
+    CHECK(ww::arm(a, hp, 1));
+    {   // a freeze over the shared host page gives back only what it took: a's page stays armed
+        const ww::ImportFreeze fz(reinterpret_cast<void*>(mem::kHeapBase + (hp + 1) * kPg), kPg);
+        CHECK(write_passes_or_faults(mem::kHeapBase) == false);     // outside the range: no wait
+    }
+    CHECK(ww::page_valid(a, hp));
+    *reinterpret_cast<volatile uint32_t*>(mem::kHeapBase + hp * kPg) = 6;
+    CHECK(!ww::page_valid(a, hp));                                   // the write was seen
+    CHECK(ww::arm(a, hp, 1));
+    ww::region_destroy(a);
+    CHECK(ww::arm(b, 0, 1));
+    CHECK(!write_passes_or_faults(mem::kHeapBase + hp * kPg));
+    teardown(b);
+}
+
+namespace {
+std::atomic<uint64_t> g_served{0}, g_served_write{0};
+void count_guard_handler(uint64_t addr, bool is_write) {
+    const uint64_t b = uint64_t{1} << ((addr - mem::kHeapBase) / kPg);
+    g_served.fetch_or(b);
+    if (is_write) g_served_write.fetch_or(b);
+}
+}  // namespace
+
+NXTEST(guards_of_one_host_page_are_served_together) {
+    const uint64_t hp = test_host_page() / kPg;
+    ww::Region* r = setup();
+    REQUIRE(r != nullptr);
+    ww::set_guard_handler(count_guard_handler);
+    REQUIRE(ww::arm(r, 0, 8));
+    REQUIRE(ww::guard(r, 0, 2));
+    ww::unguard(r, 0, 1);                       // page 1 keeps a shared host page closed
+    CHECK_EQ(prot_of(mem::kHeapBase), static_cast<DWORD>(hp > 1 ? PAGE_NOACCESS : PAGE_READONLY));
+    REQUIRE(ww::guard(r, 0, 1));
+    g_served = 0; g_served_write = 0;
+    *reinterpret_cast<volatile uint32_t*>(mem::kHeapBase) = 1;
+    CHECK_EQ(g_served.load(), hp > 1 ? 3u : 1u);          // both owners' copies were made current before the page opened
+    CHECK_EQ(g_served_write.load(), 1u);
+    CHECK(!ww::page_valid(r, 0));
+    CHECK_EQ(ww::all_armed(r, 1, 1), hp == 1);
+    if (hp == 1) CHECK_EQ(prot_of(mem::kHeapBase + kPg), static_cast<DWORD>(PAGE_NOACCESS));
+    {   // an operating-system write beside a guarded page
+        ww::unguard(r, 0, 4);
+        REQUIRE(ww::arm(r, 0, 4));
+        REQUIRE(ww::guard(r, 0, 1));
+        g_served = 0;
+        const ww::OsWriteScope ws(reinterpret_cast<void*>(mem::kHeapBase + 2 * kPg), 16);
+        CHECK_EQ(g_served.load(), hp > 2 ? 1u : 0u);
+    }
     ww::set_guard_handler(nullptr);
     teardown(r);
 }

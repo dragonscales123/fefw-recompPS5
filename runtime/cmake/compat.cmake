@@ -37,6 +37,8 @@ target_compile_options(nxwin PRIVATE -Wall -Wextra)
 if(NOT NXRT_PS5)
     find_package(Threads REQUIRED)
     target_link_libraries(nxwin PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
+else()
+    target_link_libraries(nxwin PUBLIC ps5platform SceAudioOut)     # the SDK's platform library (direct memory), the console's audio
 endif()
 
 # Files over a Windows library, and what stands in for them.

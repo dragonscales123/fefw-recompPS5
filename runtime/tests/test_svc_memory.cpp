@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Memory SVC group (src/kernel/svc_memory.cpp), driven through nxrt::svc_dispatch with a local Ctx.
+#include "host_pages.h"
 #include "test_framework.h"
 
 #include "nxrt/abi.h"
@@ -193,6 +194,7 @@ NXTEST(query_memory_heap_and_gap) {
 }
 
 NXTEST(set_permission_read_only_then_fault) {
+    NEEDS_4K_HOST_PAGES();
     setup();
     CHECK_EQ(svc(0x01, 0, 2 * kMiB).rc, 0u);
     const uint64_t base = mem::kHeapBase;
@@ -240,6 +242,7 @@ NXTEST(set_memory_attribute_mask_checks) {
 }
 
 NXTEST(map_unmap_round_trip) {
+    NEEDS_4K_HOST_PAGES();
     setup();
     CHECK_EQ(svc(0x01, 0, 2 * kMiB).rc, 0u);
     const uint64_t src = mem::kHeapBase;
@@ -305,6 +308,7 @@ NXTEST(map_memory_errors) {
 }
 
 NXTEST(map_partial_unmap_and_unknown_pair) {
+    NEEDS_4K_HOST_PAGES();
     setup();
     CHECK_EQ(svc(0x01, 0, 2 * kMiB).rc, 0u);
     const uint64_t src = mem::kHeapBase;

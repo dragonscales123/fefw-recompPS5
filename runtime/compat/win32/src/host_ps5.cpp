@@ -14,7 +14,8 @@
 
 #include <algorithm>
 
-extern "C" char __executable_start[], _end[];       // the linker's
+extern "C" char __executable_start[];                              // the linker's
+extern "C" char __image_end[] __attribute__((weak));               // the layout's: the SDK's for payloads, ps5/link-title.sh's for the title
 
 namespace nxwin::host {
 
@@ -143,7 +144,8 @@ void library_close(void*) {}
 void* library_symbol(void*, const char*) { return nullptr; }
 void* image_base(const void* pc) {
     const char* p = static_cast<const char*>(pc);
-    return p >= __executable_start && p < _end ? __executable_start : nullptr;
+    const char* end = __image_end ? __image_end : __executable_start + (size_t{1} << 30);
+    return p >= __executable_start && p < end ? __executable_start : nullptr;
 }
 
 }  // namespace nxwin::host
