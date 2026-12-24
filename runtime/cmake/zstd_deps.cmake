@@ -24,5 +24,5 @@ FetchContent_MakeAvailable(zstd)
 file(GLOB NXRT_ZSTD_SOURCES "${zstd_SOURCE_DIR}/lib/common/*.c" "${zstd_SOURCE_DIR}/lib/compress/*.c" "${zstd_SOURCE_DIR}/lib/decompress/*.c")
 add_library(nxrt_zstd STATIC ${NXRT_ZSTD_SOURCES})
 target_include_directories(nxrt_zstd SYSTEM PUBLIC "${zstd_SOURCE_DIR}/lib")
-target_compile_definitions(nxrt_zstd PRIVATE ZSTD_DISABLE_ASM)
+target_compile_definitions(nxrt_zstd PRIVATE ZSTD_DISABLE_ASM ZSTD_TRACE=0)    # no tracing: its weak hooks would be unresolved imports of a PS5 title
 set_target_properties(nxrt_zstd PROPERTIES C_STANDARD 11)
