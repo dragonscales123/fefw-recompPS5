@@ -9,7 +9,7 @@ could still stop it. How to build: [ps5/README.md](../ps5/README.md).
 |---|---|
 | Windows API layer (`runtime/compat/win32`) | done for what the runtime without graphics uses |
 | Runtime without graphics, on Linux | all 83 test groups pass; the write tracker and memory groups also with 16 KiB pages |
-| Runtime without graphics, for the PS5 | compiles and links; never run on a console |
+| Runtime without graphics, for the PS5 | compiles and links, as a payload and as a title. As a payload on a console: `smoke` and `sync` pass, `memory` stopped at its 256 MiB heap; the title has not run yet |
 | Game code for the PS5 | all six modules lift, compile and link against stubs (`fefw_link_check`, 190 MB, about 9 minutes on 16 threads); not yet joined to the runtime, never run |
 | Audio (`sceAudioOut`) | written, never run |
 | Graphics, window, controller, title package | not started |

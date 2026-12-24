@@ -12,9 +12,23 @@ cmake -S runtime -B build-ps5 -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DNXRT_
 cmake --build build-ps5
 ```
 
-`build-ps5/nxrt_tests` is a payload ELF for the console's ELF loader (`$SDK/bin/prospero-strip` makes it small). Without arguments it runs the
-groups named in `/data/fefw-tests.txt`, or a few basic ones, and writes `/data/fefw-tests.log`; after a crash the log's last line names the
-test. It has not run on a console yet.
+`build-ps5/nxrt_tests` is a payload ELF for the console's ELF loader (`$SDK/bin/prospero-strip` makes it small). A payload has little memory of
+its own, so the tests that make a game-sized heap need the title below. Both run the groups named in `fefw-tests.txt`, or a few basic ones, and
+write `fefw-tests.log`, in `/data` (payload) or `/app0` (title). After a crash the log's last line names the test.
+
+## The tests as a title
+
+A title gets a game's memory. This also needs a PS5_Vulkan checkout with its RADV release archive and `ps5-native-tool` built.
+
+```
+cmake -S runtime -B build-title -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DNXRT_BUILD_GFX=OFF -DNXRT_PS5_TITLE=ON \
+    -DNXRT_PS5_VULKAN_DIR=$PS5_VULKAN -DCMAKE_TOOLCHAIN_FILE=$SDK/toolchain/prospero.cmake
+cmake --build build-title --target nxrt_tests
+```
+
+`build-title/dist/PPSA99216` is the title's folder; on the console it goes to `/data/homebrew/PPSA99216`, which the title sees as `/app0`.
+`boot.txt` there has a line per start-up step, crashes before the runtime's own handler included, and `env.txt` (`KEY=VALUE` lines) sets
+environment variables. `ps5/link-title.sh` does the link; `runtime/compat/ps5/title.cpp` is the start and the way out.
 
 ## The game code
 
