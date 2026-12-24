@@ -100,18 +100,24 @@ int main(int argc, char** argv) { return run_tests(argc, argv); }
 
 namespace {
 #ifdef __PROSPERO__
-// A payload gets no arguments: the groups come from /data/fefw-tests.txt (names between spaces or lines), else those about what the compat
-// layer stands on. The output goes to /data/fefw-tests.log, unbuffered: after a crash its last line names the test.
+// No arguments on the console: the groups come from fefw-tests.txt in /data (a payload) or /app0 (a title) (names between spaces or lines), else those about what the compat
+// layer stands on. The output goes to fefw-tests.log there, unbuffered: after a crash its last line names the test.
+#ifdef NXRT_PS5_TITLE
+#define TEST_FOLDER "/app0"
+#else
+#define TEST_FOLDER "/data"
+#endif
 int run_payload() {
     std::vector<std::string> groups;
-    if (std::FILE* f = std::fopen("/data/fefw-tests.txt", "r")) {
+    if (std::FILE* f = std::fopen(TEST_FOLDER "/fefw-tests.txt", "r")) {
         char name[64];
         while (std::fscanf(f, "%63s", name) == 1) groups.push_back(name);
         std::fclose(f);
     }
-    if (groups.empty()) groups = {"smoke", "sync", "memory", "write_watch", "kernel_threads", "kernel_sync"};
-    if (!std::freopen("/data/fefw-tests.log", "w", stdout)) return 2;
-    chdir("/data");
+    if (groups.empty()) groups = {"smoke", "sync", "memory", "write_watch", "kernel_threads", "kernel_sync", "svc_memory", "svc_fs", "svc_time", "svc_audren"};
+    if (!std::freopen(TEST_FOLDER "/fefw-tests.log", "w", stdout)) return 2;
+    dup2(fileno(stdout), 2);        // the compat layer names refused kernel calls there
+    chdir(TEST_FOLDER);
     int rc = 0;
     for (std::string& g : groups) {
         char prog[] = "nxrt_tests";

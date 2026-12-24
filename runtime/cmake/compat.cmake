@@ -23,6 +23,20 @@ else()
 endif()
 add_link_options(-Wl,--no-dependent-libraries)       # the sources' #pragma comment(lib, "winmm.lib") and the like
 
+# A title (eboot.bin and its folder) in place of a payload: it gets a game's memory. ps5/README.md.
+option(NXRT_PS5_TITLE "PlayStation 5: link executables as titles (needs PS5_Vulkan)" OFF)
+if(NXRT_PS5 AND NXRT_PS5_TITLE)
+    get_filename_component(_root "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
+    set(NXRT_PS5_VULKAN_DIR "" CACHE PATH "PS5_Vulkan checkout with its RADV release archive")
+    set(_link_conf "${CMAKE_BINARY_DIR}/ps5-link.conf")
+    file(WRITE "${_link_conf}"
+        "vulkan='${NXRT_PS5_VULKAN_DIR}'\nsdk='${PS5_PAYLOAD_SDK}'\nsource='${_root}'\n"
+        "dist='${CMAKE_BINARY_DIR}/dist'\nwork='${CMAKE_BINARY_DIR}/ps5-link'\n"
+        "title_fefw='PPSA99215|Fortune\\'\\''s Weave Recomp'\ntitle_nxrt_tests='PPSA99216|FEFW Recomp Tests'\n")
+    set(CMAKE_CXX_LINK_EXECUTABLE "bash \"${_root}/ps5/link-title.sh\" \"${_link_conf}\" <TARGET> <OBJECTS> <LINK_LIBRARIES>")
+    add_compile_definitions(NXRT_PS5_TITLE)
+endif()
+
 file(GLOB _nxwin "${_compat}/win32/src/*.cpp")
 if(NXRT_PS5)
     list(FILTER _nxwin EXCLUDE REGEX "host_linux[.]cpp$")
@@ -68,6 +82,8 @@ find_program(NXRT_LLVM_NM NAMES llvm-nm llvm-nm-20 llvm-nm-19 llvm-nm-18 nm)
 function(nxrt_compat_executable target)
     if(NOT NXRT_PS5)
         target_link_options(${target} PRIVATE -no-pie)
+    elseif(NXRT_PS5_TITLE)
+        target_sources(${target} PRIVATE "${PROJECT_SOURCE_DIR}/compat/ps5/title.cpp")
     endif()
     add_custom_command(TARGET ${target} POST_BUILD
         COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/scripts/elf_map.py" "$<TARGET_FILE:${target}>" "$<TARGET_FILE:${target}>.map" "${NXRT_LLVM_NM}"

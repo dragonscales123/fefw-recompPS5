@@ -51,9 +51,11 @@ void section_destroy(Section* s) {
     close(s->fd);
     delete s;
 }
-bool section_map(Section* s, size_t offset, size_t size, void* addr, int prot) {
-    return mmap(addr, size, prot, MAP_SHARED | MAP_FIXED | MAP_NORESERVE, s->fd, static_cast<off_t>(offset)) == addr;
+bool section_map(Section* s, size_t offset, size_t size, void* addr) {
+    return mmap(addr, size, PROT_NONE, MAP_SHARED | MAP_FIXED | MAP_NORESERVE, s->fd, static_cast<off_t>(offset)) == addr;
 }
+void section_unmap(Section*, void*) {}
+bool section_commit(Section*, size_t, size_t) { return true; }       // the kernel gives the file its pages at their first use
 
 // Reads /proc/self/maps without allocating: it also runs in fault handlers. An address in no mapping gives the hole around it.
 bool query(const void* addr, uint64_t* start, uint64_t* end, int* prot, bool* mapped) {

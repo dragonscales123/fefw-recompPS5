@@ -49,6 +49,7 @@ struct SectionObject : Object {
     uint64_t size = 0;
     uint8_t prot = kRW;
     std::vector<uint8_t> committed;      // per 4 KiB page
+    std::vector<bool> backed;            // per kSectionUnit: the host has given it memory
     SectionObject() : Object(Kind::Section) {}
     ~SectionObject() override { if (mem) host::section_destroy(mem); }
 };
@@ -102,6 +103,7 @@ Region* find_region(uint64_t a) {
 // Gives the host pages over 4 KiB pages [first, end) of a region the protection the table asks for.
 bool apply(Region& r, uint64_t first, uint64_t end) {
     const uint64_t hp = host_page_size() / kPage, n = r.size / kPage;
+    const auto backed = [&](uint64_t h) { return r.section ? r.section->backed[(r.offset + h * kPage) / host::kSectionUnit] : r.backed[h / hp]; };
     first = down(first, hp);
     end = std::min(up(end, hp), up(n, hp));
     auto want = [&](uint64_t h) {
@@ -111,9 +113,9 @@ bool apply(Region& r, uint64_t first, uint64_t end) {
     };
     for (uint64_t h = first; h < end;) {
         const int prot = want(h);
-        const bool has = r.section || r.backed[h / hp];
+        const bool has = backed(h);
         uint64_t q = h + hp;
-        while (q < end && (r.section || r.backed[q / hp]) == has && want(q) == prot) q += hp;
+        while (q < end && backed(q) == has && want(q) == prot) q += hp;
         if (has && !host::protect(reinterpret_cast<void*>(r.base + h * kPage), (q - h) * kPage, prot)) return false;
         h = q;
     }
@@ -134,10 +136,25 @@ bool back(Region& r, uint64_t first, uint64_t end) {
     return true;
 }
 
+// Host memory under bytes [lo, hi) of a section.
+bool back(SectionObject& s, uint64_t lo, uint64_t hi) {
+    const uint64_t last = up(hi, host::kSectionUnit) / host::kSectionUnit;
+    for (uint64_t u = lo / host::kSectionUnit; u < last;) {
+        if (s.backed[u]) { ++u; continue; }
+        uint64_t q = u;
+        while (q < last && !s.backed[q]) ++q;
+        const uint64_t a = u * host::kSectionUnit;
+        if (!host::section_commit(s.mem, a, std::min(q * host::kSectionUnit, s.size) - a)) return false;
+        for (; u < q; ++u) s.backed[u] = true;
+    }
+    return true;
+}
+
 bool commit_pages(Region& r, uint64_t first, uint64_t end, uint8_t code) {
     if (r.section) {
         auto& c = r.section->committed;
         const uint64_t off = r.offset / kPage;
+        if (!back(*r.section, (off + first) * kPage, (off + end) * kPage)) return false;
         std::fill(c.begin() + static_cast<ptrdiff_t>(off + first), c.begin() + static_cast<ptrdiff_t>(off + end), uint8_t{1});
         std::fill(r.page.begin() + static_cast<ptrdiff_t>(first), r.page.begin() + static_cast<ptrdiff_t>(end), code);
         // Committing goes for the section: every view of these pages can now use them.
@@ -352,7 +369,9 @@ HANDLE CreateFileMappingW(HANDLE file, LPSECURITY_ATTRIBUTES, DWORD protect, DWO
     s->prot = code;
     s->mem = host::section_create(size);
     if (!s->mem) { release(s); return fail(ERROR_COMMITMENT_LIMIT); }
+    s->backed.assign(up(size, host::kSectionUnit) / host::kSectionUnit, false);
     s->committed.assign(size / kPage, protect & SEC_RESERVE ? uint8_t{0} : uint8_t{1});
+    if (!(protect & SEC_RESERVE) && !back(*s, 0, size)) { release(s); return fail(ERROR_COMMITMENT_LIMIT); }
     return static_cast<Object*>(s);
 }
 LPVOID MapViewOfFileEx(HANDLE map, DWORD access, DWORD off_hi, DWORD off_lo, SIZE_T size, LPVOID at) {
@@ -382,7 +401,7 @@ LPVOID MapViewOfFileEx(HANDLE map, DWORD access, DWORD off_hi, DWORD off_lo, SIZ
     } else if (!(p = host::reserve(span, kGranularity))) {
         return fail(ERROR_NOT_ENOUGH_MEMORY);
     }
-    if (!host::section_map(s->mem, off, span, p, PROT_NONE)) {
+    if (!host::section_map(s->mem, off, span, p)) {
         host::release(p, span);
         return fail(ERROR_NOT_ENOUGH_MEMORY);
     }
@@ -399,6 +418,7 @@ BOOL UnmapViewOfFile(LPCVOID view) {
     Region* r = find_region(reinterpret_cast<uint64_t>(view));       // any address inside the view will do
     if (!r || !r->section) { SetLastError(ERROR_INVALID_ADDRESS); return FALSE; }
     SectionObject* s = r->section;
+    host::section_unmap(s->mem, reinterpret_cast<void*>(r->base));
     host::release(reinterpret_cast<void*>(r->base), up(r->size, host_page_size()));
     regions().erase(r->base);
     release(s);

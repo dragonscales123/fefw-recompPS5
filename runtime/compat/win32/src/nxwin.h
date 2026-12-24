@@ -76,9 +76,12 @@ bool commit(void* addr, size_t size, int prot);        // zeroed private memory 
 bool decommit(void* addr, size_t size);                // back to a reservation
 bool protect(void* addr, size_t size, int prot);
 struct Section;                                         // memory with several views
-Section* section_create(size_t size);
+constexpr size_t kSectionUnit = size_t{2} << 20;        // sections get their memory in pieces of this size, as they are committed
+Section* section_create(size_t size);                   // a multiple of 64 KiB; no memory yet
 void section_destroy(Section* s);
-bool section_map(Section* s, size_t offset, size_t size, void* addr, int prot);   // over a reservation
+bool section_map(Section* s, size_t offset, size_t size, void* addr);      // over a reservation; no access
+void section_unmap(Section* s, void* addr);                               // forgets the view; release() follows
+bool section_commit(Section* s, size_t offset, size_t size);              // whole units not committed yet: zeros, in every view, no access
 bool query(const void* addr, uint64_t* start, uint64_t* end, int* prot, bool* mapped);    // memory this layer did not map
 void memory_status(uint64_t* total, uint64_t* avail);
 uint64_t resident_bytes();

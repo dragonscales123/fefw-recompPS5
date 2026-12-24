@@ -13,6 +13,9 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <atomic>
+#include <cstdio>
+#include <vector>
 
 extern "C" char __executable_start[];                              // the linker's
 extern "C" char __image_end[] __attribute__((weak));               // the layout's: the SDK's for payloads, ps5/link-title.sh's for the title
@@ -25,42 +28,80 @@ size_t page() { return PS5_KERNEL_PAGE_SIZE; }
 static constexpr size_t unit(size_t n) { return (n + PS5_KERNEL_DIRECT_ALIGNMENT - 1) & ~(PS5_KERNEL_DIRECT_ALIGNMENT - 1); }
 static_assert(PROT_READ == PS5_SHM_READ && PROT_WRITE == PS5_SHM_WRITE && PROT_EXEC == PS5_SHM_EXEC);
 
-bool reserve_at(void* addr, size_t size) { return ps5_vrange_reserve_at(addr, unit(size)) == 0; }
+// A refused kernel call, in the log of the console and on standard error (the first ones: a caller may go on trying).
+static bool checked(const char* what, int rc, size_t size) {
+    if (rc == 0) return true;
+    static std::atomic<int> n{0};
+    if (n.fetch_add(1) < 40) {
+        char line[160];
+        std::snprintf(line, sizeof line, "nxwin: could not %s (%zu KiB): 0x%08x\n", what, size >> 10, static_cast<unsigned>(rc));
+        sceKernelDebugOutText(0, line);
+        std::fputs(line, stderr);
+    }
+    return false;
+}
+
+bool reserve_at(void* addr, size_t size) { return checked("reserve an address range", ps5_vrange_reserve_at(addr, unit(size)), size); }
 void* reserve(size_t size, size_t align) {
     void* p = nullptr;
     return ps5_vrange_reserve(unit(size), nullptr, std::max(align, PS5_KERNEL_DIRECT_ALIGNMENT), &p) == 0 ? p : nullptr;
 }
 bool release(void* addr, size_t size) { return ps5_vrange_release(addr, unit(size)) == 0; }
-bool commit(void* addr, size_t size, int prot) { return ps5_vrange_commit(addr, size, prot) == 0; }
+bool commit(void* addr, size_t size, int prot) { return checked("commit memory", ps5_vrange_commit(addr, size, prot), size); }
 bool decommit(void* addr, size_t size) {
     // The platform keeps a partly covered unit, zeroed and still accessible: take the access away as a decommit does.
     return ps5_vrange_decommit(addr, size) == 0 && sceKernelMprotect(addr, size, 0) == 0;
 }
 bool protect(void* addr, size_t size, int prot) { return sceKernelMprotect(addr, size, prot) == 0; }
 
-struct Section { ps5_shm shm; };
-Section* section_create(size_t size) {
-    auto* s = new Section{};
-    if (ps5_shm_create(size, &s->shm) == 0) {
-        // Released direct memory comes back with its old contents, and a section starts as zeros.
-        void* v = nullptr;
-        if (ps5_shm_map(&s->shm, 0, s->shm.bytes, nullptr, PS5_SHM_READ | PS5_SHM_WRITE, 0, &v) == 0) {
-            memset(v, 0, s->shm.bytes);
-            ps5_shm_unmap(v, s->shm.bytes, 0);
-            return s;
-        }
-        ps5_shm_destroy(&s->shm);
-    }
-    delete s;
-    return nullptr;
+// A section is made of pieces of direct memory, taken as it is committed: the guest's heap reserves more than the console has. Each piece is
+// mapped into every view that shows it. The caller holds the region table exclusive.
+struct Section {
+    struct Piece { size_t offset; ps5_shm shm; };
+    struct View { char* addr; size_t offset, size; };
+    size_t size;
+    std::vector<Piece> pieces;
+    std::vector<View> views;
+};
+static int piece_map(const Section::Piece& p, const Section::View& v) {
+    const size_t lo = std::max(p.offset, v.offset), hi = std::min(p.offset + p.shm.bytes, v.offset + v.size);
+    if (lo >= hi) return 0;
+    void *at = v.addr + (lo - v.offset), *got = nullptr;
+    const int rc = ps5_shm_map(&p.shm, lo - p.offset, hi - lo, at, PS5_SHM_READ | PS5_SHM_WRITE, PS5_SHM_FIXED, &got);
+    return rc ? rc : sceKernelMprotect(at, hi - lo, 0);
 }
+Section* section_create(size_t size) { return new Section{unit(size), {}, {}}; }
 void section_destroy(Section* s) {
-    ps5_shm_destroy(&s->shm);
+    for (Section::Piece& p : s->pieces) ps5_shm_destroy(&p.shm);
     delete s;
 }
-bool section_map(Section* s, size_t offset, size_t size, void* addr, int prot) {
-    void* v = nullptr;
-    return ps5_shm_map(&s->shm, offset, std::min(unit(size), s->shm.bytes - offset), addr, prot, PS5_SHM_FIXED, &v) == 0;
+bool section_map(Section* s, size_t offset, size_t size, void* addr) {
+    const Section::View v{static_cast<char*>(addr), offset, size};
+    for (const Section::Piece& p : s->pieces)
+        if (!checked("map a section view", piece_map(p, v), size)) return false;     // the caller releases the whole view
+    s->views.push_back(v);
+    return true;
+}
+void section_unmap(Section* s, void* addr) {
+    std::erase_if(s->views, [addr](const Section::View& v) { return v.addr == addr; });
+}
+bool section_commit(Section* s, size_t offset, size_t size) {
+    const size_t end = offset + size;
+    for (size_t want = size; offset < end;) {
+        want = std::min(want, end - offset);
+        Section::Piece p{offset, {}};
+        const int rc = ps5_shm_create(want, &p.shm);         // zeroed
+        if (rc != 0) {
+            if (want <= kSectionUnit) return checked("take memory for a section", rc, want);
+            want = std::max(kSectionUnit, want / 2 & ~(kSectionUnit - 1));      // no free run that long
+            continue;
+        }
+        s->pieces.push_back(p);
+        for (const Section::View& v : s->views)
+            if (!checked("map section memory", piece_map(p, v), want)) return false;
+        offset += p.shm.bytes;
+    }
+    return true;
 }
 
 bool query(const void* addr, uint64_t* start, uint64_t* end, int* prot, bool* mapped) {
