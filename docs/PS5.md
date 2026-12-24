@@ -49,3 +49,12 @@ could still stop it. How to build: [ps5/README.md](../ps5/README.md).
 The PS5 protects 16 KiB at a time, the game and the runtime count in 4 KiB. The write tracker arms, releases and guards whole host pages
 (`src/mem/write_watch.cpp`): a write to one 4 KiB page also marks its armed neighbours as written, and two pools that share a host page cannot
 both be tracked there. Both cost extra copies; no write is missed (tests `write_watch`).
+
+## Handoff, 2026-12-23
+
+- The heap of the compat layer (`SectionObject` in `runtime/compat/win32/src/memory.cpp`, `host_ps5.cpp`) now takes memory in 2 MiB units as it
+  is committed, and names refused kernel calls in the log. Linux: 1,003 cases, 83 of 83 groups. Not run on a console yet.
+- The first console run (payload): `smoke` 2 of 2, `sync` 17 of 17; in `memory` the 256 MiB `heap_create` failed and the run stopped there, so
+  `write_watch`, `kernel_threads` and `kernel_sync` have not run. The kernel's error was not in the log.
+- The test title (`PPSA99242`; the game's is to be `PPSA99241`) links and passes the import check. It has never been started.
+- Next: start the test title on the console and read `fefw-tests.log` and `boot.txt` in its folder; fix what fails there; then step 2 above.

@@ -26,7 +26,7 @@ cmake -S runtime -B build-title -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DNXR
 cmake --build build-title --target nxrt_tests
 ```
 
-`build-title/dist/PPSA99216` is the title's folder; on the console it goes to `/data/homebrew/PPSA99216`, which the title sees as `/app0`.
+`build-title/dist/PPSA99242` is the title's folder; on the console it goes to `/data/homebrew/PPSA99242`, which the title sees as `/app0`.
 `boot.txt` there has a line per start-up step, crashes before the runtime's own handler included, and `env.txt` (`KEY=VALUE` lines) sets
 environment variables. `ps5/link-title.sh` does the link; `runtime/compat/ps5/title.cpp` is the start and the way out.
 
