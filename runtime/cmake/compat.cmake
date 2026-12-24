@@ -32,7 +32,7 @@ if(NXRT_PS5 AND NXRT_PS5_TITLE)
     file(WRITE "${_link_conf}"
         "vulkan='${NXRT_PS5_VULKAN_DIR}'\nsdk='${PS5_PAYLOAD_SDK}'\nsource='${_root}'\n"
         "dist='${CMAKE_BINARY_DIR}/dist'\nwork='${CMAKE_BINARY_DIR}/ps5-link'\n"
-        "title_fefw='PPSA99215|Fortune\\'\\''s Weave Recomp'\ntitle_nxrt_tests='PPSA99216|FEFW Recomp Tests'\n")
+        "title_fefw=\"PPSA99215|Fortune's Weave Recomp\"\ntitle_nxrt_tests='PPSA99216|FEFW Recomp Tests'\n")
     set(CMAKE_CXX_LINK_EXECUTABLE "bash \"${_root}/ps5/link-title.sh\" \"${_link_conf}\" <TARGET> <OBJECTS> <LINK_LIBRARIES>")
     add_compile_definitions(NXRT_PS5_TITLE)
 endif()
@@ -42,6 +42,9 @@ if(NXRT_PS5)
     list(FILTER _nxwin EXCLUDE REGEX "host_linux[.]cpp$")
 else()
     list(FILTER _nxwin EXCLUDE REGEX "host_ps5[.]cpp$")
+endif()
+if(NXRT_PS5)
+    list(APPEND _nxwin "${_compat}/ps5/setjmp.cpp")
 endif()
 add_library(nxwin STATIC ${_nxwin})
 target_include_directories(nxwin PUBLIC "${_compat}/win32/include")
